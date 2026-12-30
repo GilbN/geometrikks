@@ -21,7 +21,7 @@ Each agent has these requirements and limits.
 
 - By default, `LOGPARSER_ENABLED=true` enables access log ingestion. If you set `LOGPARSER_ENABLED=false`, configure `LOGPARSER_ERROR_LOG_PATHS` or `LOKI_ERROR_LOG_QUERIES`. Otherwise, startup fails because the agent has no sources. An [error-only agent](./error-logs.mdx) adds no location to the map.
 - Agents expose only `/health` and `/health/ready`. They have no UI, API, OpenAPI schema, WebSocket feeds or session authentication. They need no `APP_ADMIN_PASSWORD`.
-- Each agent downloads and refreshes its own GeoLite2 databases. Give it MaxMind credentials and a separate GeoIP volume.
+- Give each agent a separate GeoIP volume. Configure its [GeoIP provider](../get-started/geolite2.mdx) independently. **Run now** on the head does not refresh agents.
 - Agents never migrate the database or create TimescaleDB objects. At startup, each agent [waits up to 120 seconds](#health-during-the-schema-wait) for the head to install the schema revision it expects.
 - An agent writes only its events, its own `server_locations` row when applicable and a heartbeat every 30 seconds.
 
@@ -31,7 +31,7 @@ Each agent has these requirements and limits.
 
 1. Use the same image tag as the head.
 2. Set `APP_MODE=agent` and give the agent a unique `APP_INSTANCE_NAME`.
-3. Supply credentials for the shared database and MaxMind.
+3. Supply credentials for the shared database and select a GeoIP provider.
 4. Mount the agent's log directory and GeoIP volume.
 
 The example configures an agent named `edge-01`.
@@ -50,15 +50,14 @@ services:
       DB_USER: geouser
       DB_PASSWORD: ${DB_PASSWORD}
       DB_DATABASE: geometrikks
-      MAXMINDDB_USER_ID: ${MAXMINDDB_USER_ID}
-      MAXMINDDB_LICENSE_KEY: ${MAXMINDDB_LICENSE_KEY}
+      GEOIP_PROVIDER: ip2location
       LOGPARSER_LOG_PATHS: '["/var/log/access/access.log"]'
       LOGPARSER_SERVER_NAME: edge-01
     volumes:
       - geoip_data:/app/data/geoip
       - /var/log/nginx:/var/log/access:ro
     healthcheck:
-      # Nothing answers during the GeoLite2 download or the schema wait,
+      # Nothing answers during the GeoIP download or the schema wait,
       # so start_period covers both.
       # After a timed-out wait, /health answers 200 and /health/ready 503.
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=5).read()\" || exit 1"]
@@ -88,7 +87,7 @@ Upgrade the head and all agents to the same release together. See [Upgrading](..
 
 During startup, nothing answers on port 8000, including `/health`. The agent goes through two stages.
 
-1. If the GeoLite2 files are missing or need a refresh, the agent downloads them. It also looks up its public IP address for the map. The heartbeat has not started yet. Downloads usually take seconds but can take minutes on a slow connection.
+1. If the GeoIP files are missing or need a refresh, the agent downloads them. It also looks up its public IP address for the map. The heartbeat has not started yet. Downloads usually take seconds but can take minutes on a slow connection.
 2. The agent waits up to 120 seconds for the schema. It writes heartbeats during this wait, so Settings > Agents on the head shows the agent as waiting.
 
 | Result | What happens next |

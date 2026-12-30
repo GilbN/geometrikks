@@ -24,7 +24,8 @@ from pydantic import (
 from pydantic.json_schema import JsonDict
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from geometrikks.lib.geoip import ALLOWED_GEOIP_LOCALES
+from geometrikks.lib import geoip as geoip_lib
+from geometrikks.lib.geoip import ALLOWED_GEOIP_LOCALES, Provider, ProviderSpec, Source
 from geometrikks.lib.urls import validate_https_url
 
 
@@ -295,12 +296,26 @@ class GeoIPSettings(BaseSettings):
     # populate_by_name: account_id/license_key use MAXMINDDB_* validation
     # aliases for the env vars but must stay constructible by field name.
     model_config = SettingsConfigDict(
-        env_prefix="GEOIP_", env_file=_env_file(), extra="ignore", populate_by_name=True
+        env_prefix="GEOIP_", env_file=_env_file(), extra="ignore", populate_by_name=True, hide_input_in_errors=True
     )
+
+    provider: Provider = Field(
+        default="maxmind",
+        description="Provider for both City and ASN. Set ip2location for public downloads without credentials.",
+    )
+    source: Source | None = Field(
+        default=None,
+        description=(
+            "Use local for files you manage. IP2Location defaults to releases. MaxMind defaults to direct "
+            "with both credentials and local otherwise. Explicit direct requires MaxMind credentials."
+        ),
+    )
+    _definition: ProviderSpec = PrivateAttr()
+    _configured_paths: tuple[Path, Path] = PrivateAttr()
 
     db_path: Path = Field(
         default=Path("data/geoip/GeoLite2-City.mmdb"),
-        description="Path to GeoIP2/GeoLite2 database file",
+        description="City database path. IP2Location defaults to data/geoip/IP2LOCATION-LITE-DB11.MMDB.",
     )
     locales: list[str] = Field(
         default=["en"],
@@ -318,14 +333,14 @@ class GeoIPSettings(BaseSettings):
     )
     refresh_days: int = Field(
         default=7,
-        description="Re-download the GeoLite2 database when older than this many days",
+        description="Days between GeoIP checks and the startup age limit for managed databases",
         json_schema_extra=ADVANCED_FIELD,
     )
     asn_db_path: Path = Field(
         default=Path("data/geoip/GeoLite2-ASN.mmdb"),
         description=(
-            "Path to the GeoLite2 ASN database file. Downloads use the same MaxMind credentials as the City "
-            "database. If no usable ASN database is loaded, GeoMetrikks records requests without ASN data."
+            "ASN database path. IP2Location defaults to data/geoip/IP2LOCATION-LITE-ASN.MMDB. "
+            "If no usable ASN database is loaded, GeoMetrikks records requests without ASN data."
         ),
     )
     # A string, so that no leftover value can fail validation.
@@ -335,19 +350,95 @@ class GeoIPSettings(BaseSettings):
         json_schema_extra=REMOVED_FIELD,
     )
 
+    @property
+    def definition(self) -> ProviderSpec:
+        return self._definition
+
+    @property
+    def has_maxmind_credentials(self) -> bool:
+        return bool(self.account_id and self.license_key and self.license_key.get_secret_value())
+
+    @property
+    def effective_source(self) -> Source:
+        if self.source:
+            return self.source
+        if self.provider == "ip2location":
+            return "releases"
+        return "direct" if self.has_maxmind_credentials else "local"
+
+    @field_validator("provider", "source", mode="before")
+    @classmethod
+    def check_selector(cls, value: object, info: ValidationInfo) -> object:
+        if isinstance(value, str) and (not value or value != value.strip().lower()):
+            raise ValueError(f"GEOIP_{str(info.field_name).upper()} must be a nonempty lowercase value")
+        return value
+
+    @field_validator("db_path", "asn_db_path", mode="before")
+    @classmethod
+    def check_path(cls, value: object, info: ValidationInfo) -> object:
+        if isinstance(value, str) and not value.strip():
+            raise ValueError(f"GEOIP_{str(info.field_name).upper()} cannot be blank")
+        return value
+
     @model_validator(mode="after")
     def resolve_db_paths(self) -> "GeoIPSettings":
-        """Resolve relative database paths from the project root.
-
-        No existence check: the downloader and degraded mode handle a
-        missing file.
-        """
-        project_root = Path(__file__).parent.parent.parent
-        if not self.db_path.is_absolute():
-            self.db_path = project_root / self.db_path
-        if not self.asn_db_path.is_absolute():
-            self.asn_db_path = project_root / self.asn_db_path
+        if self.effective_source == "releases":
+            if self.provider not in geoip_lib.RELEASE_PROVIDERS:
+                raise ValueError(f"GEOIP_SOURCE=releases is unavailable for {self.provider}")
+            self._definition = geoip_lib.RELEASE_PROVIDERS[self.provider]
+        else:
+            self._definition = geoip_lib.PROVIDERS[self.provider]
+        if self.source == "direct" and (self.provider != "maxmind" or not self.has_maxmind_credentials):
+            raise ValueError("GEOIP_SOURCE=direct requires MaxMind and both MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY")
+        if not hasattr(self, "_configured_paths"):
+            self._configured_paths = (
+                self.db_path if "db_path" in self.model_fields_set else Path("data/geoip", self.definition.city.filename),
+                self.asn_db_path if "asn_db_path" in self.model_fields_set else Path("data/geoip", self.definition.asn.filename),
+            )
+        if self.provider == "ip2location" and "en" not in self.locales:
+            self.locales = [*self.locales, "en"]
+        self.resolve_paths(container=False)
         return self
+
+    def resolve_paths(self, *, container: bool) -> None:
+        root = Path(__file__).parents[2]
+        base = Path("/app") if container else root
+        city, asn = self._configured_paths
+        # Explicit relative MaxMind paths have always used the project root.
+        def resolve(path: Path, filename: str) -> Path:
+            if self.provider == "maxmind" and path != Path("data/geoip", filename):
+                return root / path
+            return base / path
+
+        self.db_path = resolve(city, self.definition.city.filename)
+        self.asn_db_path = resolve(asn, self.definition.asn.filename)
+
+    def validate_targets(self, *, container: bool) -> None:
+        base = Path("/app") if container else Path(__file__).resolve().parents[2]
+        for name, path, edition in (
+            ("GEOIP_DB_PATH", self.db_path, self.definition.city),
+            ("GEOIP_ASN_DB_PATH", self.asn_db_path, self.definition.asn),
+        ):
+            resolved = path.resolve()
+            if self.effective_source == "releases":
+                default = base / "data/geoip" / edition.filename
+                if resolved != default.resolve():
+                    raise ValueError(f"{name} must be {default} for releases. Use GEOIP_SOURCE=local for custom paths.")
+                # Atomic rename replaces the last path component, including a symlink.
+                if edition.key == "city":
+                    self.db_path = default
+                else:
+                    self.asn_db_path = default
+            names = {path.name, resolved.name}
+            for other in geoip_lib.PROVIDERS.values():
+                if other.provider != self.provider and names.intersection((other.city.filename, other.asn.filename)):
+                    raise ValueError(
+                        f"{name} conflicts with a reserved {other.label} database name. "
+                        f"For local {other.label} files, set GEOIP_PROVIDER={other.provider} and GEOIP_SOURCE=local. "
+                        "Otherwise, rename the file and update its path."
+                    )
+        if geoip_lib.same_target(self.db_path, self.asn_db_path):
+            raise ValueError("GEOIP_ASN_DB_PATH and GEOIP_DB_PATH are the same file")
 
     @model_validator(mode="after")
     def validate_geoip_locales(self) -> "GeoIPSettings":
@@ -1835,6 +1926,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix="APP_",
+        hide_input_in_errors=True,
         env_file=_env_file(),
         env_file_encoding="utf-8",
         case_sensitive=False,
@@ -1968,6 +2060,13 @@ class Settings(BaseSettings):
     abuseipdb: AbuseIpdbSettings = Field(default_factory=AbuseIpdbSettings)
     oidc: OidcSettings = Field(default_factory=OidcSettings)
     vite: ViteSettings = Field(default_factory=ViteSettings)
+
+    @model_validator(mode="after")
+    def geoip_targets(self) -> "Settings":
+        container = self.runtime == "container"
+        self.geoip.resolve_paths(container=container)
+        self.geoip.validate_targets(container=container)
+        return self
 
     @model_validator(mode="after")
     def validate_agent_tails_something(self) -> "Settings":

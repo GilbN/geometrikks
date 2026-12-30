@@ -31,7 +31,7 @@ chown "$PUID:$PGID" /app
 # no write, so a read-only mount of user-supplied mmdb files (kept fresh by
 # an external geoipupdate, say) starts cleanly. A mount that can't be fixed
 # is a warning, not a crash loop: the app starts and reports what it can't
-# write (file logging off, GeoLite2 downloads failing).
+# write (file logging off, GeoIP downloads failing).
 fix_ownership() {
     local path err
     for path in "$@"; do
@@ -44,7 +44,10 @@ fix_ownership() {
         fi
     done
 }
-fix_ownership /app/logs /app/data/geoip
+fix_ownership /app/logs
+if [ "${GEOIP_SOURCE:-}" != local ]; then
+    fix_ownership /app/data/geoip
+fi
 
 echo "geometrikks: starting as uid=$PUID gid=$PGID"
 exec gosu geometrikks "$@"

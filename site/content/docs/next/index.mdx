@@ -3,7 +3,7 @@ title: Introduction
 description: Map requests, search reverse proxy logs and investigate traffic on your own server.
 ---
 
-GeoMetrikks reads your reverse proxy's access logs. It uses MaxMind GeoLite2 to locate client IP addresses and plot requests on a live map. You can [investigate traffic spikes without adding a tracking script](/guides/analytics-without-tracking-scripts/) to your site.
+GeoMetrikks reads your reverse proxy's access logs. It uses IP2Location or MaxMind to locate client IP addresses and plot requests on a live map. You can [investigate traffic spikes without adding a tracking script](/guides/analytics-without-tracking-scripts/) to your site.
 
 For a new installation, follow the [Docker Compose quickstart](./get-started/quickstart.mdx). If GeoMetrikks is already running, [choose a log source](#what-it-reads) or [troubleshoot an empty map](./operate/faq.mdx#the-map-is-empty).
 
@@ -25,7 +25,7 @@ On **Overview**, compare request counts, server errors and response times with t
 
 The [map](./features/map.mdx) shows requests within seconds of processing. Select a marker to see the location, the most active IP addresses and their networks.
 
-If GeoLite2 has a record for an IP address but lacks coordinates, the request can still appear in Access Logs. If GeoLite2 has no City record for the address, GeoMetrikks skips the access log entry.
+If the City database has a record for an IP address but lacks coordinates, the request can still appear in Access Logs. If the City database has no City record for the address, GeoMetrikks skips the access log entry.
 
 <Screenshot scene="map" />
 
@@ -48,7 +48,8 @@ Use this table to check which services the server contacts. Only the full instan
 
 | Request | When | How to turn it off |
 | --- | --- | --- |
-| GeoLite2 City and ASN downloads<br />`download.maxmind.com` | At startup for missing, unreadable or outdated files, then every `GEOIP_REFRESH_DAYS` days (default 7). The same interval determines when a file is outdated. | Leave `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` unset. [Supply the files yourself](./get-started/geolite2.mdx#databases-you-download-yourself) to keep IP lookups working. |
+| [IP2Location updates](./get-started/geolite2.mdx#ip2location) via `geoip.geometrikks.dev` and GitHub Releases | When IP2Location needs files or notices at startup, then on each refresh. | Set `GEOIP_SOURCE=local` and supply both files. |
+| MaxMind GeoLite2 City and ASN downloads<br />`download.maxmind.com` | At startup for missing, unreadable or outdated files, then every `GEOIP_REFRESH_DAYS` days (default 7). The same interval determines when a file is outdated. | Leave `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` unset. [Supply the files yourself](./get-started/geolite2.mdx#databases-you-download-yourself) to keep IP lookups working. |
 | Public IP lookup for the server's map location<br />`api64.ipify.org` or `MAP_PUBLIC_IP_URL` | At startup, then every `MAP_SERVER_LOCATION_REFRESH_HOURS` hours (default 24). | Set `MAP_AUTO_DETECT_SERVER_LOCATION=false` or supply both `MAP_SERVER_LATITUDE` and `MAP_SERVER_LONGITUDE`. |
 | Update check<br />`api.github.com` | Every 12 hours. | Set `APP_UPDATE_CHECK=false`. |
 | [Spamhaus DROP lists](./features/drop-lists.mdx)<br />`www.spamhaus.org` | Every `DROP_REFRESH_HOURS` hours (default 24). | Set `DROP_ENABLED=false`. |
@@ -73,7 +74,7 @@ Your browser also makes requests directly.
 
 ## Where to go next
 
-- **Install or upgrade.** Follow the [Quickstart](./get-started/quickstart.mdx) and get your [GeoLite2 and CARTO keys](./get-started/geolite2.mdx). For an existing installation, check [Upgrading](./get-started/upgrading.mdx) for one-time tasks.
+- **Install or upgrade.** Follow the [Quickstart](./get-started/quickstart.mdx) and choose a [GeoIP provider and get a CARTO key](./get-started/geolite2.mdx). For an existing installation, check [Upgrading](./get-started/upgrading.mdx) for one-time tasks.
 - **Configure log sources.** See the [proxy guides](./sources/nginx.mdx) or [Grafana Loki](./sources/loki.mdx). Use [Multiple sources](./sources/multiple-sources.mdx) to share one database. If you use a CDN or tunnel, check [Real client IP behind a proxy](./sources/proxy-setup.mdx).
 - **Explore traffic.** Take the [app tour](./features/app-tour.mdx), explore the [map](./features/map.mdx) or open the [IP inspector](./features/ip-inspector.mdx).
 - **Investigate abuse.** Check [Spamhaus DROP lists](./features/drop-lists.mdx) and [CrowdSec](./features/crowdsec.mdx) or prepare [abuse reports](./features/abuse-reports.mdx).

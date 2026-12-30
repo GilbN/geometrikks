@@ -21,7 +21,7 @@ The command reads whole files. It uses the same parser, GeoIP lookup and databas
 
 ## Files
 
-1. Check that the GeoLite2 City database is available. Without it, the command stops before it reads any files. To download the database, start the app once with [MaxMind credentials](../../get-started/geolite2.mdx).
+1. Check that the GeoIP City database is available. Without it, the command stops before it reads any files. To download the database, start the app once with [automatic GeoIP downloads](../../get-started/geolite2.mdx).
 2. Check that the `geometrikks` user can read every file. Use `-u geometrikks` with `exec`. The user and group IDs come from `PUID` and `PGID`, both 1000 by default.
 3. Specify one or more file paths inside the container. Compose mounts the host directory `ACCESS_LOG_DIR` at `/var/log/access` with read-only access.
 

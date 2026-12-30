@@ -3,9 +3,9 @@ title: Map
 description: Explore traffic on the map, follow live requests and set the location of each server.
 ---
 
-The map shows requests that GeoLite2 can locate in the selected time range. If the GeoLite2 City record lacks coordinates or country information, the request can still appear in Access Logs. If GeoLite2 has no City record for the address, GeoMetrikks skips the access log entry.
+The map shows requests that GeoMetrikks can locate in the selected time range. If the GeoIP City record lacks coordinates or country information, the request can still appear in Access Logs. If the City database has no record for the address, GeoMetrikks skips the access log entry.
 
-You need your own key for the CARTO basemap. See [GeoLite2 and the CARTO key](../get-started/geolite2.mdx#carto-basemap-key).
+You need your own key for the CARTO basemap. See [GeoIP and the CARTO key](../get-started/geolite2.mdx#carto-basemap-key).
 
 <Screenshot scene="map" />
 
@@ -115,7 +115,7 @@ A landscape touch screen uses the phone layout if its aspect ratio is at least 4
 
 ## Server location
 
-Live routes end at the location of the server that recorded the request. Each process that reads logs determines its own location. At startup, it gets its public IP from `MAP_PUBLIC_IP_URL`. It then looks up the address in the local GeoLite2 City database. It repeats the lookup every `MAP_SERVER_LOCATION_REFRESH_HOURS` hours, by default every 24 hours.
+Live routes end at the location of the server that recorded the request. Each process that reads logs determines its own location. At startup, it gets its public IP from `MAP_PUBLIC_IP_URL`. It then looks up the address in the local GeoIP City database. It repeats the lookup every `MAP_SERVER_LOCATION_REFRESH_HOURS` hours, by default every 24 hours.
 
 To check the result, open **Settings > Status**. Expand **Server locations** to see each location and whether GeoMetrikks detected it or used an override.
 

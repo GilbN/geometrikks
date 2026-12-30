@@ -56,7 +56,7 @@ from geometrikks.domain.system.schemas import (
     SchedulerJobView,
 )
 from geometrikks.lib.client_ip import resolve_client_ip
-from geometrikks.lib.geoip import ASN_DATABASE_TYPE
+from geometrikks.lib.geoip import ASN_DATABASE_TYPE, CITY_DATABASE_TYPE
 from geometrikks.lib.utils import geoip_info
 from geometrikks.lib.validation import canonical_ip
 from geometrikks.lib.versioning import display_version
@@ -141,15 +141,17 @@ def _computed_settings_overlay(
         overlay[("map", "server_latitude")] = ComputedField(self_location.latitude, "external_ip")
         overlay[("map", "server_longitude")] = ComputedField(self_location.longitude, "external_ip")
 
+    if settings.geoip.source is None:
+        overlay[("geoip", "source")] = ComputedField(settings.geoip.effective_source, "runtime")
     overlay[("geoip", "available")] = ComputedField(
         runtime.is_geoip_available(app),
         "runtime",
-        "Whether a usable GeoLite2 database is loaded",
+        "Whether a usable GeoIP database is loaded",
     )
     overlay[("geoip", "asn_available")] = ComputedField(
         runtime.is_asn_available(app),
         "runtime",
-        "Whether a usable GeoLite2 ASN database is loaded",
+        "Whether a usable GeoIP ASN database is loaded",
     )
 
     overlay[("crowdsec", "enabled")] = ComputedField(settings.crowdsec.enabled, "runtime")
@@ -190,7 +192,7 @@ class SystemController(Controller):
         summary="Get version, runtime and database details",
         description=(
             "Returns the app version and image, the Python and library versions, the PostgreSQL, TimescaleDB "
-            "and PostGIS versions, the schema migration, and the state of the GeoLite2 databases, the DROP "
+            "and PostGIS versions, the schema migration, and the state of the GeoIP databases, the DROP "
             "lists and the AbuseIPDB blacklist. When the database is unreachable, every database field is null "
             "except `migrationHead`, the newest migration this build ships."
         ),
@@ -221,9 +223,11 @@ class SystemController(Controller):
                 apscheduler_version=_dist_version("apscheduler"),
             ),
             database=database,
-            geoip=geoip_info(s.geoip.db_path),
+            geoip=geoip_info(s.geoip.db_path, CITY_DATABASE_TYPE, s.geoip.provider),
+            geoip_provider=s.geoip.provider,
+            geoip_source=s.geoip.effective_source,
             links=AboutLinksView(repository=REPO_URL, issues=f"{REPO_URL}/issues"),
-            geoip_asn=geoip_info(s.geoip.asn_db_path, ASN_DATABASE_TYPE),
+            geoip_asn=geoip_info(s.geoip.asn_db_path, ASN_DATABASE_TYPE, s.geoip.provider),
             asn_classification=AsnClassificationView(
                 dataset=DATASET_NAME,
                 entries=hosting_asn_count(),

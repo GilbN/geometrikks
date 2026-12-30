@@ -1,5 +1,6 @@
 /** The desktop status board's rows: what each row says closed, and the panel
  *  it opens to. */
+import { geoipLabel } from "@/lib/geoip"
 import {
   Activity,
   CalendarClock,
@@ -590,6 +591,7 @@ function geoipRow({ health, jobs, jobsError }: StatusData, now: number): BoardRo
   const panel = (
     <BoardPanel sentence={state.detail}>
       <Cells action={<PanelLink to="/settings/scheduler">Open Scheduler</PanelLink>}>
+        <Cell label="Source">{geoip && geoipLabel(geoip.provider, geoip.source)}</Cell>
         <Cell label="City database">
           {geoipDatabase(geoip?.available, geoip?.dbBuildDate, now)}
         </Cell>

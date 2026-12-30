@@ -10,6 +10,13 @@ from geoip2.database import Reader
 from geoip2.errors import GeoIP2Error
 from maxminddb import InvalidDatabaseError
 
+from geometrikks.lib.geoip import (
+    CITY_DATABASE_TYPE,
+    Provider,
+    country_code,
+    geo_text,
+    reader_matches,
+)
 from geometrikks.server.logging import get_logger
 
 logger = get_logger(__name__)
@@ -30,7 +37,8 @@ class GeoIpLocator:
     swapped in.
     """
 
-    def __init__(self, db_path: Path | str, locales: list[str]) -> None:
+    def __init__(self, db_path: Path | str, locales: list[str], provider: Provider = "maxmind") -> None:
+        self.provider = provider
         self.db_path = db_path
         self.locales = locales
 
@@ -43,15 +51,17 @@ class GeoIpLocator:
         places: dict[str, GeoIpPlace] = {}
         try:
             with Reader(self.db_path, locales=self.locales) as reader:
+                if not reader_matches(reader, CITY_DATABASE_TYPE, self.provider):
+                    return {}
                 for ip in ips:
                     try:
                         city = reader.city(ip)
                     except (GeoIP2Error, ValueError):
                         continue
                     places[ip] = GeoIpPlace(
-                        country_code=city.country.iso_code,
-                        country_name=city.country.name,
-                        city=city.city.name,
+                        country_code=country_code(city.country.iso_code),
+                        country_name=geo_text(city.country.name, 100),
+                        city=geo_text(city.city.name, 100),
                     )
         except (OSError, InvalidDatabaseError) as exc:
             logger.warning("geoip_locate_failed", path=str(self.db_path), error=str(exc))

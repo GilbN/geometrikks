@@ -20,6 +20,10 @@ class GeoLookups:
     city: Callable[[str], City | None]
     asn: Callable[[str], ASN | None] | None
 
+    @property
+    def builds(self) -> tuple[int, int | None]:
+        return self.reader.metadata().build_epoch, self.asn_reader.metadata().build_epoch if self.asn_reader else None
+
     @classmethod
     def build(cls, reader: Reader, asn_reader: Reader | None) -> GeoLookups:
         return cls(

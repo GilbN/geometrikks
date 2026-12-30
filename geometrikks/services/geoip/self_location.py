@@ -11,6 +11,7 @@ from geoip2.database import Reader
 from geoip2.errors import GeoIP2Error
 
 from geometrikks.config.settings import GeoIPSettings, MapSettings
+from geometrikks.lib.geoip import CITY_DATABASE_TYPE, reader_matches, valid_point
 from geometrikks.server.logging import get_logger
 
 logger = get_logger(__name__)
@@ -70,10 +71,12 @@ async def resolve_self_location(
             public_ip = await _fetch_public_ip(map_settings, client)
 
         with Reader(geoip_settings.db_path, locales=geoip_settings.locales) as reader:
+            if not reader_matches(reader, CITY_DATABASE_TYPE, geoip_settings.provider):
+                return None
             city = reader.city(public_ip)
         latitude = city.location.latitude
         longitude = city.location.longitude
-        if latitude is None or longitude is None:
+        if latitude is None or longitude is None or not valid_point(latitude, longitude, geoip_settings.provider):
             raise ValueError("GeoIP lookup returned no coordinates")
         logger.info("self_location_resolved", source="external_ip")
         return SelfLocation(latitude=latitude, longitude=longitude, source="external_ip")

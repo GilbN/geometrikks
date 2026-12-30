@@ -344,7 +344,7 @@ export function geoipState(health: HealthResponse | undefined): CardState {
     : {
         tone: "amber",
         label: "Missing",
-        detail: "GeoLite2 database not loaded; requests cannot be geolocated.",
+        detail: "The City database is unavailable. GeoMetrikks cannot locate requests.",
       }
 }
 

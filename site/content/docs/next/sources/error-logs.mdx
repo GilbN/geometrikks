@@ -265,7 +265,7 @@ The error timestamp must fall within `[access time - request time - 1 s, access 
 If a line has no match, check these conditions.
 
 - Startup, TLS, ACME and Traefik messages can lack request fields.
-- The client address is private or the GeoLite2 City lookup returned no record. GeoMetrikks keeps the error line but skips the access row.
+- The client address is private or the GeoIP City lookup returned no record. GeoMetrikks keeps the error line but skips the access row.
 - The nginx `TZ` setting or server name differs from the access log's settings.
 - The error occurred more than 5 minutes before the end of a long request.
 - The positional `nginx` access format escaped special characters that the error log recorded directly. Switch to [`geometrikks-json`](./nginx.mdx) to prevent this mismatch.

@@ -6,6 +6,7 @@ import axios from "axios"
 import type {
   AccessLogTimeline,
   GeoLogEntry,
+  GeoIpHealth,
   ReportItemInput,
   TrafficOriginsResponse,
 } from "@/generated/api/types.gen"
@@ -346,10 +347,8 @@ export interface HealthResponse {
   /** servicesActive is false while the backend runs DB-degraded: the database
    *  may answer while the scheduler, ingestion and live feeds are paused. */
   database: { reachable: boolean; servicesActive?: boolean }
-  /** Build dates come from the mmdb metadata, one per GeoLite2 edition. */
-  geoip: {
-    available: boolean
-    dbBuildDate: string | null
+  /** Build dates come from the mmdb metadata, one per edition. */
+  geoip: GeoIpHealth & {
     asnAvailable: boolean
     asnDbBuildDate: string | null
   }

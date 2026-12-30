@@ -67,10 +67,7 @@ from geometrikks.server.session_store import (
 from geometrikks.server.timescale import setup_timescaledb
 from geometrikks.services.crowdsec import CrowdSecService
 from geometrikks.services.crowdsec.stream import CrowdSecStreamPoller
-from geometrikks.services.geoip.downloader import (
-    ensure_asn_database,
-    ensure_geoip_database,
-)
+from geometrikks.services.geoip.downloader import refresh_geoip_databases
 from geometrikks.services.geoip.self_location import resolve_self_location
 from geometrikks.services.geoip.server_locations import (
     reconcile_override_server_locations,
@@ -226,11 +223,10 @@ async def geoip_lifespan(app: Litestar) -> AsyncGenerator[None]:
     Missing credentials or database degrade the feature, never startup.
     """
     settings = _resolve_settings(app)
-    geoip_available: bool = await ensure_geoip_database(settings.geoip)
+    result = await refresh_geoip_databases(settings.geoip)
+    geoip_available = result.city_available
     app.state.geoip_available = geoip_available
-    # ASN is optional enrichment: its availability is tracked separately and
-    # never influences geo-degraded mode.
-    app.state.asn_available = await ensure_asn_database(settings.geoip)
+    app.state.asn_available = result.asn_available
     app.state.self_location = await resolve_self_location(
         settings.map,
         settings.geoip,
@@ -248,12 +244,7 @@ async def geoip_lifespan(app: Litestar) -> AsyncGenerator[None]:
     ):
         runtime.get_advisories(app).set(SERVER_LOCATION_UNDETECTED)
     if not geoip_available:
-        logger.warning(
-            "Geo-degraded mode: no usable GeoLite2 database. With MaxMind "
-            "credentials configured, the scheduled refresh retries and starts "
-            "ingestion automatically once a database is downloaded; otherwise "
-            "restart after setting MAXMINDDB_USER_ID/MAXMINDDB_LICENSE_KEY."
-        )
+        logger.warning("geoip_city_unavailable", provider=settings.geoip.provider, source=settings.geoip.effective_source)
     yield
 
 
@@ -458,6 +449,7 @@ async def database_lifespan(app: Litestar) -> AsyncGenerator[None]:
     if settings.is_agent:
         engine = get_app_db_config(app).get_engine()
         result = await wait_for_schema(engine)
+        runtime.check_geoip_files(app, settings.geoip)
         app.state.schema_wait_result = result
         if result == "timeout":
             logger.error("database_schema_wait_timed_out")
@@ -570,6 +562,7 @@ def build_log_inputs(settings: Settings) -> list[LogInput]:
             parser=LogParser(
                 source_label=str(path),
                 send_logs=settings.logparser.send_logs,
+                provider=settings.geoip.provider,
                 ignore_ips=settings.logparser.ignore_ips,
                 log_format=fmt,
                 peer_window=PeerWindow() if proxy_advisory else None,
@@ -606,6 +599,7 @@ def build_log_inputs(settings: Settings) -> list[LogInput]:
                 parser=LogParser(
                     source_label=f"loki:{query}",
                     send_logs=settings.logparser.send_logs,
+                    provider=settings.geoip.provider,
                     ignore_ips=settings.logparser.ignore_ips,
                     log_format=fmt,
                     peer_window=PeerWindow() if proxy_advisory else None,
@@ -637,6 +631,7 @@ async def start_ingestion(app: Litestar) -> None:
         geoip_path=settings.geoip.db_path,
         locales=settings.geoip.locales,
         asn_db_path=settings.geoip.asn_db_path,
+        provider=settings.geoip.provider,
         server=settings.logparser.server_name[0],
         batch_size=settings.logparser.batch_size,
         commit_interval=settings.logparser.commit_interval,
@@ -767,6 +762,7 @@ async def start_error_ingestion(app: Litestar) -> None:
         settings.geoip.db_path,
         settings.geoip.locales,
         settings.geoip.asn_db_path,
+        provider=settings.geoip.provider,
         ignore_ips=settings.logparser.ignore_ips,
         batch_size=settings.logparser.batch_size,
         commit_interval=settings.logparser.commit_interval,
@@ -927,6 +923,7 @@ async def _recover_database(app: Litestar) -> None:
                 logger.warning("channels_backend_recover_failed", error=str(exc))
 
         stage = "scheduler"
+        runtime.check_geoip_files(app, settings.geoip)
         await start_scheduler(app)
         if settings.logparser.enabled:
             stage = "ingestion"

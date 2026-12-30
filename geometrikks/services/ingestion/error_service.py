@@ -25,7 +25,7 @@ from sqlalchemy.sql.dml import ReturningInsert
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.domain.error_logs.repositories import ErrorProblemRepository
 from geometrikks.lib.error_problems import NEW_PROBLEM_WINDOW
-from geometrikks.lib.geoip import CITY_DATABASE_TYPE
+from geometrikks.lib.geoip import CITY_DATABASE_TYPE, Provider, country_code, geo_text
 from geometrikks.lib.validation import unwrap_mapped_ip
 from geometrikks.server.logging import get_logger
 from geometrikks.services.logparser.error_formats import (
@@ -165,6 +165,7 @@ class ErrorLogIngestionService:
         locales: list[str] | None = None,
         asn_db_path: Path | str | None = None,
         *,
+        provider: Provider = "maxmind",
         ignore_ips: list[str] | None = None,
         batch_size: int = 100,
         commit_interval: float = 5.0,
@@ -187,6 +188,7 @@ class ErrorLogIngestionService:
         self.inputs: list[ErrorLogInput] = inputs
         self._session_maker = session_maker
         self.geoip_path: Path | str = geoip_path
+        self.provider = provider
         self.locales: list[str] | None = locales
         self.asn_db_path: Path | str | None = asn_db_path
         self.batch_size: int = batch_size
@@ -257,6 +259,7 @@ class ErrorLogIngestionService:
             self.geoip_path,
             CITY_DATABASE_TYPE,
             self.locales,
+            provider=self.provider,
             wrong_type_event="error_log_city_database_wrong_type",
         )
 
@@ -274,6 +277,7 @@ class ErrorLogIngestionService:
                     self.asn_db_path,
                     current_asn,
                     self._asn_fingerprint,
+                    provider=self.provider,
                     wrong_type_event="error_log_asn_database_wrong_type",
                 )
             return GeoLookups.build(reader, asn_reader), asn_fingerprint
@@ -300,6 +304,14 @@ class ErrorLogIngestionService:
             self._city_fingerprint = stat_fingerprint(self.geoip_path) if lookups is not None else None
         self._asn_fingerprint = asn_fingerprint
         return old
+
+    @property
+    def city_loaded(self) -> bool:
+        return self.is_running and self._lookups is not None
+
+    @property
+    def reader_builds(self) -> tuple[int, int | None] | None:
+        return self._lookups.builds if self.is_running and self._lookups else None
 
     @property
     def asn_loaded(self) -> bool:
@@ -569,12 +581,12 @@ class ErrorLogIngestionService:
     @staticmethod
     def _add_geo(record: ErrorLine, client_ip: str, lookups: GeoLookups) -> None:
         if (city := lookups.city(client_ip)) is not None:
-            record.country_code = city.country.iso_code
-            record.country_name = _clip(city.country.name, 100)
-            record.city = _clip(city.city.name, 100)
+            record.country_code = country_code(city.country.iso_code)
+            record.country_name = geo_text(city.country.name, 100)
+            record.city = geo_text(city.city.name, 100)
         if lookups.asn is not None and (asn := lookups.asn(client_ip)) is not None:
             record.autonomous_system_number = asn.autonomous_system_number
-            record.autonomous_system_organization = _clip(asn.autonomous_system_organization, ASN_ORGANIZATION_WIDTH)
+            record.autonomous_system_organization = geo_text(asn.autonomous_system_organization, ASN_ORGANIZATION_WIDTH)
 
     async def flush_lines(self, lines: list[ErrorLine]) -> None:
         """Upsert the lines' problems and insert the lines in one transaction.
@@ -773,10 +785,6 @@ class ErrorLogIngestionService:
                 )
             )
         return stats
-
-
-def _clip(value: str | None, width: int) -> str | None:
-    return value[:width] if value is not None else None
 
 
 def _close_lookups(lookups: GeoLookups, *, in_use: GeoLookups | None = None) -> None:

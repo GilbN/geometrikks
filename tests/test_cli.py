@@ -445,6 +445,7 @@ def test_backfill_asn_fails_without_asn_database(monkeypatch) -> None:
 
 
 def test_backfill_asn_rejects_wrong_database_type(monkeypatch) -> None:
+    monkeypatch.delenv("GEOIP_DB_PATH", raising=False)
     get_config = MagicMock(side_effect=AssertionError("DB config must not run on wrong ASN DB"))
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", get_config)
     monkeypatch.setenv("GEOIP_ASN_DB_PATH", "tests/GeoLite2-City-Test.mmdb")
@@ -1013,8 +1014,7 @@ def test_import_logs_rejects_wrong_city_database_type(tmp_path, monkeypatch) -> 
     log.write_text("", encoding="utf-8")
 
     settings = MagicMock()
-    settings.geoip.db_path = "tests/GeoLite2-ASN-Test.mmdb"
-    settings.geoip.locales = ["en"]
+    settings.geoip = GeoIPSettings(db_path=Path("tests/GeoLite2-ASN-Test.mmdb"))
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
     get_config = MagicMock(side_effect=AssertionError("DB config must not run on wrong City DB"))
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", get_config)
@@ -1035,9 +1035,9 @@ def test_import_logs_warns_and_drops_asn_on_wrong_asn_database_type(tmp_path, mo
     log.write_text("", encoding="utf-8")
 
     settings = MagicMock()
-    settings.geoip.db_path = "tests/GeoLite2-City-Test.mmdb"
-    settings.geoip.locales = ["en"]
-    settings.geoip.asn_db_path = "tests/GeoLite2-City-Test.mmdb"
+    wrong_asn = tmp_path / "wrong.mmdb"
+    wrong_asn.write_bytes(Path("tests/GeoLite2-City-Test.mmdb").read_bytes())
+    settings.geoip = GeoIPSettings(asn_db_path=wrong_asn)
     settings.access_server_names.return_value = ["vps-1"]
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
 
@@ -1069,7 +1069,7 @@ def test_import_logs_warns_and_drops_asn_on_wrong_asn_database_type(tmp_path, mo
         result = CliRunner().invoke(_cli(), ["import-logs", str(log)])
 
     assert result.exit_code == 0, result.output
-    assert "No usable GeoLite2 ASN database" in result.output
+    assert "No usable MaxMind ASN database" in result.output
     assert import_file_mock.await_args is not None
     assert import_file_mock.await_args.kwargs["asn_reader"] is None
     city_reader = import_file_mock.await_args.kwargs["reader"]
@@ -1157,13 +1157,15 @@ def test_import_loki_rejects_wrong_city_database_type(monkeypatch) -> None:
     assert wrong_type["database_type"] == "GeoLite2-ASN"
 
 
-def test_import_loki_warns_and_drops_asn_on_wrong_asn_database_type(monkeypatch) -> None:
+def test_import_loki_warns_and_drops_asn_on_wrong_asn_database_type(monkeypatch, tmp_path) -> None:
+    wrong_asn = tmp_path / "wrong.mmdb"
+    wrong_asn.write_bytes(Path("tests/GeoLite2-City-Test.mmdb").read_bytes())
     settings = Settings(
         _env_file=None,
         geoip=GeoIPSettings(
             _env_file=None,
             db_path=Path("tests/GeoLite2-City-Test.mmdb"),
-            asn_db_path=Path("tests/GeoLite2-City-Test.mmdb"),
+            asn_db_path=wrong_asn,
         ),
         logparser=LogParserSettings(_env_file=None, server_name=["head"]),
         loki=LokiSettings(_env_file=None, url="http://loki:3100", queries=['{job="nginx"}']),
@@ -1199,7 +1201,7 @@ def test_import_loki_warns_and_drops_asn_on_wrong_asn_database_type(monkeypatch)
         )
 
     assert result.exit_code == 0, result.output
-    assert "No usable GeoLite2 ASN database" in result.output
+    assert "No usable MaxMind ASN database" in result.output
     assert import_loki_range.await_args is not None
     assert import_loki_range.await_args.kwargs["asn_reader"] is None
     city_reader = import_loki_range.await_args.kwargs["reader"]

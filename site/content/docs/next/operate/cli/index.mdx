@@ -39,7 +39,7 @@ uv run litestar --app geometrikks.server.core:create_app <command>
 | [`import-loki`](./import-loki.mdx) | Imports a time range from Loki for each selector in `LOKI_QUERIES`. |
 | [`backfill-server`](./backfills.mdx#backfill-server) | Fills in missing server names in Access Logs. With `--consolidate`, it permanently merges all server names in Access Logs and Geo Logs. |
 | [`backfill-geo-servers`](./backfills.mdx#backfill-geo-servers) | Fills in the Servers column in Geo Logs aggregates from the remaining raw events. |
-| [`backfill-asn`](./backfills.mdx#backfill-asn) | Fills in missing ASN data from the local GeoLite2 ASN database. |
+| [`backfill-asn`](./backfills.mdx#backfill-asn) | Fills in missing ASN data from the local GeoIP ASN database. |
 | [`backfill-timings`](./backfills.mdx#backfill-timings) | Clears the placeholder response time of `0.0` in rows from nginx `combined` archives. |
 
 See [Upgrading](../../get-started/upgrading.mdx#one-off-backfills) to find out which backfills you need. Large imports and backfills can slow down as the database writes more data. Before a long run, check the [PostgreSQL settings](./large-imports.mdx).

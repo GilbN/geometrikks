@@ -41,7 +41,7 @@ By default, the container starts as root. The entrypoint assigns `PUID` and `PGI
 The entrypoint assigns `/app` to `PUID`:`PGID`. In the following directories, it changes ownership only for files and directories with different IDs.
 
 - `./logs` on the host, mounted at `/app/logs`
-- The GeoIP volume at `/app/data/geoip`
+- The GeoIP volume at `/app/data/geoip`, unless the container environment sets `GEOIP_SOURCE=local`
 
 If a read-only mount prevents a change at `/app/logs` or `/app/data/geoip`, startup continues. Run `docker compose logs app` to see the warning.
 
@@ -84,7 +84,7 @@ If your policy prevents containers from starting as root, set `user:` on the `ap
 Before the first start, give this user write access to the following paths.
 
 - `./logs` mounts at `/app/logs`. Run `mkdir logs` as the matching host user before Docker creates the directory as root. Without write access, the app starts but disables file logging, including `login.log`. CrowdSec and fail2ban then receive no login entries.
-- `/app/data/geoip` holds GeoLite2 files. Without write access, GeoLite2 downloads fail. UID 1000 owns the volume in the image.
+- `/app/data/geoip` holds GeoIP files. Without write access, GeoIP downloads fail. UID 1000 owns the volume in the image.
 - A full instance also writes to `/app` at startup. UID 1000 owns this directory in the image. Without write access, startup fails with `PermissionError`.
 
 For a full instance, keep UID 1000 or build a derived image that changes ownership of `/app`. For UID and GID 1234, run `chown 1234:1234 /app` in the image build. Agents skip the frontend step that writes to `/app` and need no image change.
@@ -166,11 +166,11 @@ Some upgrades rebuild continuous aggregates on the first start. The app cannot a
 
 ## Health checks
 
-Neither health endpoint requires a login. Agents serve only these two endpoints. Both start responding after startup finishes, including migrations, aggregate rebuilds and the initial GeoLite2 download attempt.
+Neither health endpoint requires a login. Agents serve only these two endpoints. Both start responding after startup finishes, including migrations, aggregate rebuilds and the initial GeoIP download attempt.
 
 Use `/health` to check whether the process serves requests. It returns 200 even when a service fails. Read the response body for the state of the database, GeoIP, ingestion and CrowdSec. It also gives the operating mode, the advisories from Settings > Status and the result of an agent's schema wait.
 
-Use `/health/ready` to check database access. It returns 200 if `SELECT 1` succeeds within 2 seconds. Otherwise it returns 503. An agent also returns 503 until its schema check passes. If the database responds but ingestion is waiting for GeoLite2, the endpoint still answers 200.
+Use `/health/ready` to check database access. It returns 200 if `SELECT 1` succeeds within 2 seconds. Otherwise it returns 503. An agent also returns 503 until its schema check passes. If the database responds but ingestion is waiting for GeoIP, the endpoint still answers 200.
 
 ## Logging
 

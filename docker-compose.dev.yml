@@ -92,7 +92,6 @@ services:
       DB_USER: geouser
       DB_PASSWORD: geopass
       DB_DATABASE: geometrikks
-      GEOIP_DB_PATH: /app/data/geoip/GeoLite2-City.mmdb
       LOGPARSER_LOG_PATHS: /var/log/access/access.log
       VITE_DEV_MODE: "true"
     ports:

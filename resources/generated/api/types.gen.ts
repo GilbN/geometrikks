@@ -53,7 +53,7 @@ export type AboutLinksView = {
  *
  * Version, runtime and database details for the About page.
  *
- * `geoip` describes the GeoLite2 City database and `geoipAsn` the ASN database. `dropLists` is null
+ * `geoip` describes the GeoIP City database and `geoipAsn` the ASN database. `dropLists` is null
  * with DROP_ENABLED=false, and `abuseipdbBlacklist` with ABUSEIPDB_BLACKLIST_ENABLED=false.
  * When the database cannot answer, `abuseipdbBlacklist` is null, and so is `dropLists` until this process has
  * loaded it once.
@@ -70,6 +70,14 @@ export type AboutResponse = {
   dropLists?: DropListsAboutView | null;
   geoip: GeoIpInfoView;
   geoipAsn: GeoIpInfoView;
+  /**
+   * Provider of both GeoIP databases.
+   */
+  geoipProvider?: "maxmind" | "ip2location";
+  /**
+   * How this instance obtains GeoIP databases.
+   */
+  geoipSource?: "direct" | "local" | "releases" | null;
   links: AboutLinksView;
   runtime: RuntimeVersionsView;
 };
@@ -872,7 +880,7 @@ export type AsnFacet = {
    */
   asn: number;
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   organization: string | null;
 };
@@ -892,7 +900,7 @@ export type AsnMatch = {
    */
   hits: number;
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   organization: string | null;
 };
@@ -2003,11 +2011,11 @@ export type ErrorLogFacets = {
  */
 export type ErrorLogLine = {
   /**
-   * The client's autonomous system number from GeoLite2 ASN.
+   * The client's autonomous system number from the ASN database.
    */
   autonomousSystemNumber: number | null;
   /**
-   * The client's network name from GeoLite2 ASN.
+   * The client's network name from the ASN database.
    */
   autonomousSystemOrganization: string | null;
   /**
@@ -2492,7 +2500,7 @@ export type FormatRejectedSourceHealth = {
 export type GeoAsnFacet = {
   asn: number;
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   organization: string | null;
 };
@@ -2577,31 +2585,39 @@ export type GeoEventsTimeSeriesResponse = {
 /**
  * GeoIPHealth
  *
- * The GeoLite2 databases.
+ * The GeoIP databases.
  */
 export type GeoIpHealth = {
   /**
-   * Whether a usable GeoLite2 ASN database is loaded.
+   * Whether a usable GeoIP ASN database is loaded.
    */
   asnAvailable?: boolean;
   /**
-   * When MaxMind built the ASN database file, as ISO 8601. Null without a file.
+   * When the provider built the ASN database file, as ISO 8601. Null without a file.
    */
   asnDbBuildDate?: string | null;
   /**
-   * Whether a usable GeoLite2 City database is loaded.
+   * Whether a usable GeoIP City database is loaded.
    */
   available: boolean;
   /**
-   * When MaxMind built the City database file, as ISO 8601. Null without a file.
+   * When the provider built the City database file, as ISO 8601. Null without a file.
    */
   dbBuildDate: string | null;
+  /**
+   * Selected GeoIP provider.
+   */
+  provider?: "maxmind" | "ip2location";
+  /**
+   * GeoIP source. Older agents may omit this.
+   */
+  source?: "direct" | "local" | "releases" | null;
 };
 
 /**
  * GeoIPInfoView
  *
- * A GeoLite2 database file.
+ * A GeoIP database file.
  */
 export type GeoIpInfoView = {
   /**
@@ -2609,11 +2625,11 @@ export type GeoIpInfoView = {
    */
   ageDays: number | null;
   /**
-   * Whether the file exists and opens as a MaxMind database.
+   * Whether the file exists and opens as the expected database type.
    */
   available: boolean;
   /**
-   * When MaxMind built the file, from its metadata.
+   * When the provider built the file, from its metadata.
    */
   buildDate: string | null;
   /**
@@ -2726,7 +2742,7 @@ export type GeoJsonPointGeometry = {
  */
 export type GeoLogEntry = {
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   asOrganization: string | null;
   asn: number | null;
@@ -3473,7 +3489,7 @@ export type IpProfileResponse = {
    */
   asnCategory: "drop" | "hosting" | "other" | null;
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   asnOrganization: string | null;
   avgRequestTime: number | null;
@@ -5492,7 +5508,7 @@ export type TopAsnDto = {
   category: "drop" | "hosting" | "other";
   hits: number;
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   organization: string | null;
   totalBytes: number;
@@ -5638,7 +5654,7 @@ export type TopGeoAsn = {
   category: "drop" | "hosting" | "other";
   eventCount: number;
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   organization: string | null;
   /**
@@ -5714,7 +5730,7 @@ export type TopGeoCountry = {
  */
 export type TopGeoIp = {
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   asOrganization: string | null;
   asn: number | null;
@@ -5746,7 +5762,7 @@ export type TopGeoIpsResponse = {
  */
 export type TopIpdto = {
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   asOrganization?: string | null;
   /**
@@ -5779,7 +5795,7 @@ export type TopIpdto = {
  */
 export type TopIpDto = {
   /**
-   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   * The network's name from the ASN database. Null when it has none.
    */
   asOrganization: string | null;
   /**

@@ -1,11 +1,4 @@
-"""GeoLite2 auto-download from MaxMind (City + ASN editions).
-
-Startup entry points are ensure_geoip_database() (City) and
-ensure_asn_database(); the weekly scheduler runs refresh_geoip_databases(),
-which covers both. None of them ever raise: geo enrichment is optional and
-the app must come up without it. The license key is used for HTTP Basic
-auth and never logged.
-"""
+"""Resolve both GeoIP editions at startup and on scheduled or manual refreshes."""
 
 from __future__ import annotations
 
@@ -15,13 +8,15 @@ import tempfile
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from threading import Event
 from typing import TYPE_CHECKING
 
 import httpx2
 
-from geometrikks.lib.geoip import ASN_DATABASE_TYPE
+from geometrikks.lib.geoip import ASN_DATABASE_TYPE, CITY_DATABASE_TYPE, same_target
 from geometrikks.lib.utils import GeoIPInfoView, geoip_info
 from geometrikks.server.logging import get_logger
+from geometrikks.services.geoip.releases import refresh_releases
 
 if TYPE_CHECKING:
     from geometrikks.config.settings import GeoIPSettings
@@ -61,6 +56,8 @@ class RefreshResult:
 
     city_error: str | None = None
     asn_error: str | None = None
+    city_available: bool = False
+    asn_available: bool = False
 
     @property
     def errors(self) -> list[str]:
@@ -73,12 +70,7 @@ class RefreshResult:
 
 
 def has_credentials(settings: GeoIPSettings) -> bool:
-    # SecretStr("") is truthy, so the key must be unwrapped before testing.
-    return bool(
-        settings.account_id
-        and settings.license_key
-        and settings.license_key.get_secret_value()
-    )
+    return settings.effective_source == "direct" and settings.has_maxmind_credentials
 
 
 def database_is_stale(db_path: Path, max_age_days: int, expected_type: str | None = None) -> bool:
@@ -180,9 +172,11 @@ async def download_database(
     settings: GeoIPSettings, *, edition: str, db_path: Path, attempts: int = 1
 ) -> Path:
     """Download + extract one edition; raises GeoIPDownloadError."""
+    if not has_credentials(settings):
+        raise GeoIPDownloadError("Direct downloads require MaxMind credentials and the direct source")
     logger.info("Downloading %s from MaxMind...", edition)
     tarball = await _fetch_with_retries(settings, edition, attempts)
-    _extract_mmdb(tarball, db_path, ASN_DATABASE_TYPE if edition == ASN_EDITION else None)
+    _extract_mmdb(tarball, db_path, ASN_DATABASE_TYPE if edition == ASN_EDITION else CITY_DATABASE_TYPE)
     logger.success(  # ty: ignore[missing-attribute]
         "geoip_database_refreshed", edition=edition, path=str(db_path)
     )
@@ -205,11 +199,11 @@ async def ensure_geoip_database(
     force=True skips the staleness gate (the geoip-refresh job, where a run
     means "fetch a fresh copy now"); the credentials gate still applies.
     """
-    if not force and not database_is_stale(settings.db_path, settings.refresh_days):
+    if not force and not database_is_stale(settings.db_path, settings.refresh_days, CITY_DATABASE_TYPE):
         return True
 
     if not has_credentials(settings):
-        if geoip_info(settings.db_path).available:
+        if geoip_info(settings.db_path, CITY_DATABASE_TYPE).available:
             if database_is_stale(settings.db_path, settings.refresh_days):
                 logger.warning(
                     "GeoLite2 database is older than %d days and no MaxMind "
@@ -241,27 +235,14 @@ async def ensure_geoip_database(
         logger.error("geoip_city_download_failed", error=str(exc))
         if errors is not None:
             errors.append(f"City: {exc}")
-        return geoip_info(settings.db_path).available
+        return geoip_info(settings.db_path, CITY_DATABASE_TYPE).available
     except Exception as exc:
         # Startup/scheduler entry point: a full volume, bad mount permissions,
         # or a truncated stream must degrade, never crash the app.
         logger.exception("geoip_city_refresh_failed", error=str(exc))
         if errors is not None:
             errors.append(f"City: {exc}")
-        return geoip_info(settings.db_path).available
-
-
-def _is_same_file(first: Path, second: Path) -> bool:
-    """Whether both paths lead to one file, also through a symlink, ".." or a second mount."""
-    if first.resolve() == second.resolve():
-        return True
-    try:
-        # The parents too, because neither file has to exist before the first download.
-        if first.name == second.name and first.parent.samefile(second.parent):
-            return True
-        return first.samefile(second)
-    except FileNotFoundError:
-        return False
+        return geoip_info(settings.db_path, CITY_DATABASE_TYPE).available
 
 
 async def ensure_asn_database(
@@ -304,7 +285,7 @@ async def ensure_asn_database(
         return False
 
     try:
-        if _is_same_file(settings.asn_db_path, settings.db_path):
+        if same_target(settings.asn_db_path, settings.db_path):
             raise GeoIPDownloadError(
                 "GEOIP_ASN_DB_PATH and GEOIP_DB_PATH are the same file, so the download would replace "
                 "the City database"
@@ -328,22 +309,44 @@ async def ensure_asn_database(
 async def refresh_geoip_databases(
     settings: GeoIPSettings, *, force: bool = False
 ) -> RefreshResult:
-    """Scheduler entry point: refresh City, then ASN.
+    """Check both editions. Scheduled and manual checks bypass the startup age limit."""
 
-    Looked up through the module (not captured references) so tests can
-    monkeypatch the ensure functions.
-    """
-    from geometrikks.services.geoip import downloader as _self  # noqa: PLW0406
+    result = RefreshResult()
+    if settings.effective_source == "releases":
+        stop = Event()
+        try:
+            errors = await asyncio.to_thread(
+                refresh_releases, settings.definition, settings.db_path, settings.asn_db_path,
+                settings.refresh_days, force=force, retry_waits=RETRY_WAITS_SECONDS if force else (), stop=stop,
+            )
+        except asyncio.CancelledError:
+            # Cancelling to_thread does not wake a worker waiting to retry.
+            stop.set()
+            raise
+        except Exception:
+            errors = {"manifest": "release check failed"}
+        for stage, reason in errors.items():
+            logger.error("geoip_release_failed", provider=settings.provider, stage=stage, reason=reason)
+        if "manifest" in errors:
+            result.city_error = f"Manifest: {errors['manifest']}"
+        else:
+            result.city_error = f"City: {errors['city']}" if "city" in errors else None
+            result.asn_error = f"ASN: {errors['asn']}" if "asn" in errors else None
 
+    if settings.effective_source == "releases" or settings.source == "local":
+        result.city_available = geoip_info(settings.db_path, CITY_DATABASE_TYPE, settings.provider).available
+        result.asn_available = geoip_info(settings.asn_db_path, ASN_DATABASE_TYPE, settings.provider).available
+        return result
+
+    attempts = SCHEDULED_ATTEMPTS if force else 1
     city_errors: list[str] = []
     asn_errors: list[str] = []
-    await _self.ensure_geoip_database(
-        settings, force=force, errors=city_errors, attempts=SCHEDULED_ATTEMPTS
+    result.city_available = await ensure_geoip_database(
+        settings, force=force, errors=city_errors, attempts=attempts
     )
-    await _self.ensure_asn_database(
-        settings, force=force, errors=asn_errors, attempts=SCHEDULED_ATTEMPTS
+    result.asn_available = await ensure_asn_database(
+        settings, force=force, errors=asn_errors, attempts=attempts
     )
-    return RefreshResult(
-        city_error=city_errors[0] if city_errors else None,
-        asn_error=asn_errors[0] if asn_errors else None,
-    )
+    result.city_error = city_errors[0] if city_errors else None
+    result.asn_error = asn_errors[0] if asn_errors else None
+    return result

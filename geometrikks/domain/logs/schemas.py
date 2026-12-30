@@ -20,7 +20,7 @@ class AsnFacet(msgspec.Struct, rename="camel"):
     asn: Annotated[int, msgspec.Meta(description="The autonomous system number, the value `asnIn` takes.")]
     organization: Annotated[
         str | None,
-        msgspec.Meta(description="The network's name from the GeoLite2 ASN database. Null when it has none."),
+        msgspec.Meta(description="The network's name from the ASN database. Null when it has none."),
     ]
 
 
@@ -81,7 +81,7 @@ class AsnMatch(msgspec.Struct, rename="camel"):
     asn: Annotated[int, msgspec.Meta(description="The autonomous system number, the value `asnIn` takes.")]
     organization: Annotated[
         str | None,
-        msgspec.Meta(description="The network's name from the GeoLite2 ASN database. Null when it has none."),
+        msgspec.Meta(description="The network's name from the ASN database. Null when it has none."),
     ]
     hits: Annotated[int, _HITS]
 

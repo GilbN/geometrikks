@@ -6,8 +6,17 @@ description: Run GeoMetrikks with Docker Compose and check that your first reque
 ## Before you start
 
 - Install Docker with the Compose plugin on an `amd64` or `arm64` machine.
-- Get your free [MaxMind and CARTO keys](./geolite2.mdx). GeoMetrikks uses MaxMind for IP lookups and CARTO for map tiles.
+- Get a [CARTO key](./geolite2.mdx#carto-basemap-key) for map tiles.
 - If you use log files, make sure the machine can read your proxy's log directory. If you already send logs to [Grafana Loki](../sources/loki.mdx), GeoMetrikks can read them there.
+
+### Choose a GeoIP provider
+
+Compare [IP2Location and MaxMind](./geolite2.mdx) before you configure downloads.
+
+| Provider | Automatic downloads | [Accuracy radius](../features/map.mdx#accuracy-radius) |
+| --- | --- | --- |
+| IP2Location | No account needed | A marker without a circle. The uncertainty is unknown. |
+| MaxMind (default) | Free account and license key | A circle when the database supplies a radius. |
 
 ## Download the Compose file and the settings
 
@@ -27,8 +36,7 @@ Open `.env` in a text editor. Set these values before the first start.
 
 - Set `APP_ADMIN_PASSWORD` to a password for the web interface. The default username is `admin`.
 - In `DB_PASSWORD`, replace `geopass` with a new database password. Both containers use this password.
-- Set `MAXMINDDB_USER_ID` to your MaxMind account ID.
-- Set `MAXMINDDB_LICENSE_KEY` to your MaxMind license key.
+- Uncomment `GEOIP_PROVIDER=ip2location`. The GeoIP feed and GitHub see the update requests. Visitor IP lookups stay on your server. For MaxMind, leave the provider unset and enter [both credentials](./geolite2.mdx#maxmind-geolite2).
 - Set `MAP_CARTO_API_KEY` to your CARTO basemap key.
 - In `LOGPARSER_SERVER_NAME`, replace `my-server` with a name you will recognize in Access Logs and Geo Logs.
 
@@ -79,9 +87,7 @@ docker compose up -d
 1. Open `http://localhost:8000` in a browser. If you installed GeoMetrikks on another machine, use that machine's address with port `8000`.
 2. Log in with `APP_ADMIN_USER` and `APP_ADMIN_PASSWORD` from `.env`.
 
-If you see "Geo lookups disabled: no GeoLite2 database", GeoMetrikks cannot record traffic. The web interface and API still work.
-
-Check `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` in `.env` against your [MaxMind account details](./geolite2.mdx#maxmind-geolite2). If you change either value, run `docker compose up -d`.
+If the City database is unavailable, [check the GeoIP source](./geolite2.mdx#geo-degraded-mode). Access log collection waits for City. A missing ASN file only affects network details.
 
 ## Check your first request
 

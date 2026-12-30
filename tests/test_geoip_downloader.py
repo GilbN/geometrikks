@@ -65,8 +65,8 @@ def make_tarball(mmdb_bytes: bytes) -> bytes:
 class FakeMMDBReader:
     """Stands in for maxminddb.open_database; only two metadata fields are read."""
 
-    def __init__(self, build_epoch: float):
-        self._metadata = SimpleNamespace(build_epoch=build_epoch, database_type="GeoLite2-ASN")
+    def __init__(self, build_epoch: float, edition: str):
+        self._metadata = SimpleNamespace(build_epoch=build_epoch, database_type=edition)
 
     def metadata(self):
         return self._metadata
@@ -83,7 +83,7 @@ def patch_build_epoch(monkeypatch, age_days: float) -> None:
     epoch = time.time() - age_days * 86400
     monkeypatch.setattr(
         "geometrikks.lib.utils.maxminddb.open_database",
-        lambda _path: FakeMMDBReader(epoch),
+        lambda path: FakeMMDBReader(epoch, "GeoLite2-ASN" if "ASN" in str(path) else "GeoLite2-City"),
     )
 
 
@@ -145,7 +145,7 @@ class TestEnsure:
 
     async def test_download_extracts_and_replaces_atomically(self, tmp_path, monkeypatch):
         settings = make_settings(tmp_path, account_id="1", license_key="k")
-        tarball = make_tarball(b"MMDB-CONTENT")
+        tarball = make_tarball(CITY_TEST_DB.read_bytes())
 
         async def fake_fetch(s, edition):
             return tarball
@@ -154,7 +154,7 @@ class TestEnsure:
 
         ok = await downloader.ensure_geoip_database(settings)
         assert ok is True
-        assert settings.db_path.read_bytes() == b"MMDB-CONTENT"
+        assert settings.db_path.read_bytes() == CITY_TEST_DB.read_bytes()
         # no temp litter
         assert list(settings.db_path.parent.glob("*.tmp")) == []
 
@@ -162,7 +162,7 @@ class TestEnsure:
         """ensure_geoip_database never raises. An OSError from the filesystem
         (full volume, bad mount permissions) degrades and leaves no .tmp files."""
         settings = make_settings(tmp_path, account_id="1", license_key="k")
-        tarball = make_tarball(b"MMDB-CONTENT")
+        tarball = make_tarball(CITY_TEST_DB.read_bytes())
 
         async def fake_fetch(s, edition):
             return tarball
@@ -316,8 +316,8 @@ class TestRefreshBothEditions:
         assert result.city_error is None
         assert result.asn_error is None
         assert result.errors == []
-        city.assert_awaited_once_with(settings, force=force, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS)
-        asn.assert_awaited_once_with(settings, force=force, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS)
+        city.assert_awaited_once_with(settings, force=force, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS if force else 1)
+        asn.assert_awaited_once_with(settings, force=force, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS if force else 1)
 
     async def test_refresh_collects_download_errors(self, tmp_path, monkeypatch):
         async def failing_download(settings, *, edition, db_path, attempts=1):
@@ -427,13 +427,13 @@ class TestScheduledRetry:
     async def test_connect_error_then_success_downloads_after_one_wait(self, tmp_path, monkeypatch, waits):
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         dns_failure = self._http_error(httpx2.ConnectError("[Errno -3] Temporary failure in name resolution"))
-        requests = self._fetch_sequence(monkeypatch, [dns_failure, make_tarball(b"MMDB")])
+        requests = self._fetch_sequence(monkeypatch, [dns_failure, make_tarball(CITY_TEST_DB.read_bytes())])
 
         with capture_logs() as logs:
             ok = await downloader.ensure_geoip_database(settings, force=True, attempts=3)
 
         assert ok is True
-        assert settings.db_path.read_bytes() == b"MMDB"
+        assert settings.db_path.read_bytes() == CITY_TEST_DB.read_bytes()
         assert len(requests) == 2
         assert waits == [30.0]
         assert [log["event"] for log in logs].count("geoip_download_retrying") == 1
@@ -486,7 +486,7 @@ class TestScheduledRetry:
     async def test_cancel_during_the_wait_propagates_without_an_error(self, tmp_path, monkeypatch):
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         requests = self._fetch_sequence(
-            monkeypatch, [self._http_error(httpx2.ConnectError("dns")), make_tarball(b"MMDB")]
+            monkeypatch, [self._http_error(httpx2.ConnectError("dns")), make_tarball(CITY_TEST_DB.read_bytes())]
         )
         waiting = asyncio.Event()
 

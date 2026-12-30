@@ -1,58 +1,146 @@
 ---
-title: GeoLite2 and the CARTO key
-description: Get the keys for IP lookups and map tiles, or use GeoLite2 files you already maintain.
+title: GeoIP and the CARTO key
+description: Choose a GeoIP provider, check your databases and set up map tiles.
 ---
 
-GeoMetrikks uses MaxMind GeoLite2 to locate requests and CARTO to draw the map. Both providers offer free keys. You need a separate Esri key only for the Satellite view.
+Choose one provider for both the City and ASN databases. GeoMetrikks looks up visitor IP addresses on your server with either provider.
 
-If you are following the [Quickstart](./quickstart.mdx), collect the keys now. Finish the setup before you start the containers.
+| Provider | Automatic downloads | Accuracy radius |
+| --- | --- | --- |
+| [IP2Location DB11](https://lite.ip2location.com/database/db11-ip-country-region-city-latitude-longitude-zipcode-timezone) | GitHub Releases, no account or token | None. If the city is unknown, DB11 can return the coordinates of the country's capital. |
+| [MaxMind GeoLite2](https://dev.maxmind.com/geoip/docs/databases/city-and-country/) | [MaxMind account and license key](#maxmind-geolite2) | The City database can supply a radius in kilometres. |
+
+The providers can place the same IP address in different cities. Neither identifies a street address.
+
+An [accuracy radius of 25 km](../features/map.mdx#accuracy-radius) means the IP address is likely within 25 km of the marker. The actual distance can be greater. Without a radius, the uncertainty is unknown. The radius alone cannot tell you which provider is more accurate.
+
+To change providers, see [Switch providers](#switch-providers). If you manage the files yourself, go to [Databases you download yourself](#databases-you-download-yourself).
+
+## IP2Location
+
+Allow outbound connections to `geoip.geometrikks.dev`, `github.com`, `release-assets.githubusercontent.com` and `objects.githubusercontent.com`. These hosts see the update requests and your server's public IP address.
+
+In `.env`, uncomment this line.
+
+```bash
+GEOIP_PROVIDER=ip2location
+```
+
+You can leave the MaxMind credentials blank. GeoMetrikks ignores them when you select IP2Location.
+
+GeoMetrikks reads the [IP2Location manifest](https://geoip.geometrikks.dev/ip2location/manifest-v1.json) from the [GeoIP feed](https://geoip.geometrikks.dev/). It downloads the archives from GitHub Releases. Before installation, GeoMetrikks checks each archive and database against the manifest. It stores the notices in `/app/data/geoip/notices`.
+
+[Check your setup](#check-your-setup).
 
 ## MaxMind GeoLite2
 
-To use the databases, you must accept the [GeoLite2 EULA](https://www.maxmind.com/en/geolite2/eula).
+GeoMetrikks selects MaxMind when you omit `GEOIP_PROVIDER`. To use the databases, you must accept the [GeoLite2 EULA](https://www.maxmind.com/en/geolite2/eula).
 
 1. [Create a MaxMind account](https://www.maxmind.com/en/geolite2/signup).
-2. Generate a license key in your account.
-3. Enter your account ID and license key in `.env`.
+2. In your account, generate a license key.
+3. In `.env`, enter your account ID and license key.
 
 ```bash
 MAXMINDDB_USER_ID=<your-account-id>
 MAXMINDDB_LICENSE_KEY=<your-license-key>
 ```
 
-For an existing installation, run `docker compose up -d`. Compose recreates the app container with the new settings. GeoMetrikks downloads the databases at startup.
+By default, GeoMetrikks downloads directly from MaxMind only if you supply both credentials. If either credential is missing, GeoMetrikks reads local files. If you set `GEOIP_SOURCE=direct`, GeoMetrikks cannot start without both credentials.
 
-### What gets downloaded
+[Check your setup](#check-your-setup).
 
-The same key gives you access to two databases.
+## Switch providers
 
-- GeoLite2 City provides locations for the map, country and city filters, and geographic analytics.
-- GeoLite2 ASN provides the network number and organization for Top ASNs and the ASN filters.
+A change of provider affects new lookups. GeoMetrikks keeps the stored place name for each existing geohash. Earlier observations keep their recorded accuracy radius.
 
-If only City is loaded, GeoMetrikks records requests without network details. On instances that read logs, **Settings > Status** and `/health` warn that no ASN database is loaded.
+Before you switch, save your current settings and volume mounts. Keep the `geoip_data` volume. Each provider uses different filenames. For old MaxMind copies, check the [GeoLite2 EULA](https://www.maxmind.com/en/geolite2/eula).
 
-If you remove the ASN file or move a damaged copy over it, GeoMetrikks keeps using the loaded database until restart. **Settings > Status** can show ASN as loaded while **Settings > About** reports the file as unavailable.
+If you manage the databases yourself, follow the [local setup](#databases-you-download-yourself) for your new provider.
 
-Compose stores the `.mmdb` files on the `geoip_data` volume at `/app/data/geoip` in the container. The files survive container replacement.
+For automatic downloads, remove `GEOIP_SOURCE` from `.env`. If you replaced the `geoip_data` mount with a local directory, restore the volume mount.
 
-### Refresh
+- To use [IP2Location](#ip2location), remove `GEOIP_DB_PATH` and `GEOIP_ASN_DB_PATH`. GitHub Releases requires the default paths. Set `GEOIP_PROVIDER=ip2location`.
+- To return to [MaxMind](#maxmind-geolite2), remove `GEOIP_PROVIDER`. Restore your MaxMind paths and credentials.
 
-The head and each agent check both databases at startup and on each refresh. With MaxMind credentials, GeoMetrikks makes one download attempt at startup for each missing, unreadable or outdated database. Scheduled refreshes download both databases. `GEOIP_REFRESH_DAYS` sets the maximum age in days and the interval between scheduled downloads. The default is 7 days.
+After you change providers, [check your setup](#check-your-setup).
 
-If a scheduled download cannot connect to MaxMind, GeoMetrikks retries after 30 seconds and again after 2 minutes. If only the ASN download fails, the job reports a failure and GeoMetrikks uses the updated City database.
+## What gets downloaded
 
-To refresh the head's databases now, open **Settings > Scheduler**. Select **Run now** for **Refresh GeoLite2 databases from MaxMind**.
+Both providers supply two databases.
 
-Without MaxMind credentials, GeoMetrikks keeps the existing files. It logs a warning when a file exceeds `GEOIP_REFRESH_DAYS`. The EULA requires a refresh within 30 days.
+- **City** supplies locations for the map, country and city filters, and geographic analytics.
+- **ASN** supplies the autonomous system number and organization for Top ASNs and the ASN filters.
 
-### Databases you download yourself
+By default, Compose mounts the `geoip_data` volume at `/app/data/geoip` in the container. The files stay on the volume when Compose replaces the container.
 
-If another tool such as `geoipupdate` maintains your files, use its directory in the app container.
+## Check your setup
 
-1. Leave `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` unset.
-2. Check that the directory contains `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`. For `geoipupdate`, include `GeoLite2-ASN` in `EditionIDs`.
-3. Give the user and group specified by `PUID` and `PGID` read access to the files.
-4. In the `app` service, replace the `geoip_data` mount with your directory.
+- For a new installation, complete the [quickstart](./quickstart.mdx#fill-in-env).
+- For an existing installation, run `docker compose up -d`. Compose recreates the app container with the new settings. A restart alone keeps the old settings.
+
+After startup, check that GeoMetrikks can read both databases.
+
+1. Open **Settings > About**.
+2. Under **GeoIP databases**, check the provider and source.
+   - For automatic downloads, look for **IP2Location · GitHub Releases** or **MaxMind · Direct download**.
+   - For files you manage, look for **Local files** after the provider name.
+3. Check that City and ASN each show a build date.
+4. In **Settings > Status**, check for GeoIP warnings.
+5. On a phone with mobile data, visit a page through your proxy.
+6. Find the request in **Access Logs**.
+
+If the request is missing, follow the [quickstart checks](./quickstart.mdx#check-your-first-request).
+
+**About** checks the files on disk. **Status** shows the databases in use. If a replacement fails, GeoMetrikks can still use the previous database. Replace a damaged file before you restart. If either database is unavailable, see [Geo-degraded mode](#geo-degraded-mode).
+
+For map tiles, get a separate [CARTO key](#carto-basemap-key).
+
+## Refresh
+
+The head and each agent check both databases at startup and on their own schedules. `GEOIP_REFRESH_DAYS` sets the interval between checks and the age limit for automatic downloads at startup. The default is 7 days.
+
+### IP2Location updates
+
+At startup, GeoMetrikks checks the manifest if either database is missing, invalid or too old. It also checks the manifest if a notice is missing. Scheduled and manual refreshes always check the manifest.
+
+If both databases and their notices are current, GeoMetrikks skips the downloads. A missing notice can trigger a download even when the database is current. GeoMetrikks can update one database and keep the previous version of the other. **Settings > Status** warns you when a database is more than 30 days old.
+
+### MaxMind updates
+
+For direct downloads, GeoMetrikks tries once at startup to download each missing, unreadable or outdated database. Scheduled and manual refreshes download both databases.
+
+If the connection fails during a refresh, GeoMetrikks waits 30 seconds before the first retry. If that retry fails, it waits 2 minutes before the next one. If only the ASN download fails, the job reports a failure. GeoMetrikks still uses the new City database.
+
+If you omit the MaxMind credentials and `GEOIP_SOURCE`, GeoMetrikks keeps the local files. It logs a warning when a file is older than `GEOIP_REFRESH_DAYS`.
+
+The [GeoLite EULA](https://www.maxmind.com/en/geolite/eula) requires you to use new versions promptly. Within 30 days of a new release, stop using the old versions. Delete those copies within the same period.
+
+### Refresh now
+
+If you disabled the scheduler, restart each instance to load the files. Otherwise, use the scheduler to refresh the databases on the head.
+
+1. Open **Settings > Scheduler** on the head.
+2. Find **Refresh GeoIP databases** for your provider.
+3. Select **Run now**.
+
+This action updates only the head. To load the files on an agent before its next check, restart the agent.
+
+## Databases you download yourself
+
+Put both databases in the same directory. Use the default filenames for your provider unless you set custom paths.
+
+- For **IP2Location**, set `GEOIP_PROVIDER=ip2location` in `.env`. Use `IP2LOCATION-LITE-DB11.MMDB` and `IP2LOCATION-LITE-ASN.MMDB`.
+- For **MaxMind**, omit `GEOIP_PROVIDER` from `.env`. Use `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`. If you use `geoipupdate`, include `GeoLite2-ASN` in `EditionIDs`.
+
+For custom paths, set `GEOIP_DB_PATH` for City and `GEOIP_ASN_DB_PATH` for ASN. MaxMind direct downloads also accept custom paths. The paths must point to different files.
+
+Each provider reserves its standard filenames. Before you upgrade, [check your custom paths](./upgrading.mdx#custom-geoip-paths).
+
+### Mount the directory
+
+1. Set `GEOIP_SOURCE=local` in the container environment. With the supplied Compose file, set it in `.env`. This disables GeoIP downloads even if you supply credentials.
+2. Give the container user and group read access to both files. `PUID` and `PGID` specify their IDs.
+3. In the `app` service, replace the `geoip_data` mount with your directory.
 
 ```yaml
   app:
@@ -61,21 +149,26 @@ If another tool such as `geoipupdate` maintains your files, use its directory in
       - /path/to/geoip:/app/data/geoip:ro
 ```
 
-Without credentials, GeoMetrikks does not download files to this directory. At startup, the container tries to change file ownership to `PUID`:`PGID` if necessary. On a read-only mount, this can produce a warning. The container still starts.
+With `GEOIP_SOURCE=local` in the container environment, the entrypoint leaves file ownership unchanged in the GeoIP directory. If you set local mode only in the Python settings file, mount the directory read-only.
 
-If you set `GEOIP_ASN_DB_PATH`, put `GeoLite2-ASN.mmdb` at that path.
+[Check your setup](#check-your-setup).
 
-**Never overwrite the City or ASN file in place while GeoMetrikks runs.** GeoMetrikks maps both files into memory. An overwrite can stop lookups or crash the app.
+### Replace local files
 
-`geoipupdate` replaces each file by renaming it. For a manual update, copy the new file into the same directory under a temporary name. Then use `mv` to rename it over the old file.
+**Never overwrite a City or ASN file in place while GeoMetrikks runs.** GeoMetrikks maps both files into memory. An overwrite can stop lookups or crash the app.
 
-The head and each agent load new or restored files at their next [refresh](#refresh) or restart. **Run now** loads the files on the head only. If you disabled the scheduler, restart each instance to load the files.
+`geoipupdate` replaces each file by renaming it. For a manual update, follow these steps for each file.
 
-### Place-name language
+1. Copy the new file into the same directory under a temporary name.
+2. Use `mv` to rename the new file over the old file.
 
-Set `GEOIP_LOCALES` to a JSON list of languages for country and city names. The default is `["en"]`. For each name, GeoMetrikks uses the first language in your list that has a translation.
+The head and each agent load new or restored files at their next [refresh](#refresh) or restart.
 
-Use only `de`, `en`, `es`, `fr`, `ja`, `pt-BR`, `ru` and `zh-CN`. If you enter another value, startup fails. The error lists the valid values.
+## Place-name language
+
+Set `GEOIP_LOCALES` to a JSON list of language codes in order of preference. For each country or city name, GeoMetrikks uses the first available translation in your list. The default is `["en"]`. For IP2Location, GeoMetrikks adds English at the end if you omit it.
+
+Use only `de`, `en`, `es`, `fr`, `ja`, `pt-BR`, `ru` and `zh-CN`. If you enter another value, startup fails. The error lists the valid codes.
 
 For German names, use this setting.
 
@@ -83,18 +176,47 @@ For German names, use this setting.
 GEOIP_LOCALES=["de"]
 ```
 
-### Geo-degraded mode
+## Geo-degraded mode
 
-If you see "Geo lookups disabled: no GeoLite2 database", GeoMetrikks cannot use the City database. You can still view stored data in the web interface and API. GeoMetrikks cannot record new traffic until it loads the database.
+### City is unavailable
 
-- If you use automatic downloads, check your [MaxMind credentials](#maxmind-geolite2) in `.env`. If you change either value, run `docker compose up -d`.
-- If you supply the files, check that GeoMetrikks can read `/app/data/geoip/GeoLite2-City.mmdb`.
+Without a usable City database, GeoMetrikks waits to collect access logs. The web interface, API and error logs still work.
 
-The next [refresh](#refresh) checks for a usable file, including one you installed yourself. When GeoMetrikks loads the database, it starts recording traffic automatically.
+Check the source of your City database.
+
+- For IP2Location downloads, check access to the GeoIP feed and GitHub. If a release fails validation, use [local copies](#databases-you-download-yourself) of the last working databases. Keep them until a newer release passes validation.
+- For MaxMind direct downloads, check both credentials.
+- For local files, check the directory mount and file permissions.
+
+After you correct the problem, [refresh the databases](#refresh). GeoMetrikks resumes collection at the end of each log file. For Loki, collection resumes at the current time.
+
+Before you import missed requests, check the time range to avoid duplicates. For rotated files, use [import-logs](../operate/cli/import-logs.mdx). For Loki, use [import-loki](../operate/cli/import-loki.mdx).
+
+### ASN is unavailable
+
+With City alone, GeoMetrikks records requests without network details. On instances that read logs, **Settings > Status** and `/health` warn you that ASN is unavailable.
+
+After you restore ASN, run [backfill-asn](../operate/cli/backfills.mdx#backfill-asn). The command fills missing network details in Access Logs and Geo Logs. It leaves existing values and Error Logs unchanged.
+
+## Data attribution
+
+**IP2Location**
+
+City and ASN data from [IP2Location LITE](https://www.ip2location.com).
+
+Copyright (c) 2001-2026 Hexasoft Development Sdn. Bhd. · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · <a href="/ip2location-notice.txt">IP2Location notice</a>
+
+**MaxMind**
+
+City and ASN data from [MaxMind GeoLite2](https://www.maxmind.com).
+
+Database and Contents Copyright (c) 2026 MaxMind, Inc. · [GeoLite EULA](https://www.maxmind.com/en/geolite/eula)
+
+GeoLite2 includes geographic data from [GeoNames](https://www.geonames.org) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## CARTO basemap key
 
-[CARTO](https://carto.com/basemaps) supplies the map tiles with data from OpenStreetMap. CARTO requires a separate key for each installation. Anyone who opens the map can see the key in the browser's tile requests.
+[CARTO](https://carto.com/basemaps) supplies map tiles with data from OpenStreetMap. CARTO requires a separate key for each installation. Anyone who opens the map can see the key in the browser's tile requests.
 
 1. [Request a free CARTO key](https://carto.com/basemaps/apikey).
 2. Enter the key in `.env`.
@@ -105,11 +227,11 @@ MAP_CARTO_API_KEY=<your-key>
 
 For an existing installation, run `docker compose up -d`.
 
-The map can currently load without a key. CARTO can watermark or refuse those requests. Keep the CARTO and OpenStreetMap credits visible in the corner of the map, as both licenses require.
+The map can load without a key, but CARTO can watermark the tiles or refuse the requests. Both licenses require visible credits. Keep the CARTO and OpenStreetMap credits in the corner of the map.
 
 ## Esri satellite key
 
-The **Satellite** switch stays disabled until you add an Esri key for Esri World Imagery. The browser sends this key with each satellite tile request. Anyone who opens the map can see it. Esri counts those requests against your monthly free allowance.
+To enable the **Satellite** switch for Esri World Imagery, add an Esri key. The browser sends the key with each satellite tile request. Anyone who opens the map can see it. Esri counts the requests against your monthly free allowance.
 
 1. [Create a free ArcGIS Location Platform account](https://location.arcgis.com).
 2. Create an API key with basemap access.
@@ -121,6 +243,6 @@ MAP_ESRI_API_KEY=<your-key>
 
 For an existing installation, run `docker compose up -d`.
 
-When you select **Satellite**, the map shows Esri's credit alongside CARTO's. On a phone, tap **Esri** at the end of the credit line to read it.
+Select **Satellite** on the map. Esri's credit appears next to CARTO's. On a phone, tap **Esri** at the end of the credit line to read it.
 
-See [GeoIP](../reference/configuration.mdx#geoip) and [Map](../reference/configuration.mdx#map) for the other settings.
+For other settings, see [GeoIP](../reference/configuration.mdx#geoip) and [Map](../reference/configuration.mdx#map).

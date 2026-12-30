@@ -10,6 +10,7 @@ import msgspec
 from geometrikks.domain.abuseipdb.schemas import AbuseIpdbBlacklistAboutView
 from geometrikks.domain.drop.schemas import DropListsAboutView
 from geometrikks.lib.advisories import Advisory
+from geometrikks.lib.geoip import Provider, Source
 from geometrikks.lib.utils import GeoIPInfoView
 from geometrikks.server.scheduler_tracking import JobStatus
 from geometrikks.services.geoip.self_location import SelfLocationSource
@@ -164,7 +165,7 @@ class AsnClassificationListResponse(msgspec.Struct, rename="camel"):
 class AboutResponse(msgspec.Struct, rename="camel"):
     """Version, runtime and database details for the About page.
 
-    `geoip` describes the GeoLite2 City database and `geoipAsn` the ASN database. `dropLists` is null
+    `geoip` describes the GeoIP City database and `geoipAsn` the ASN database. `dropLists` is null
     with DROP_ENABLED=false, and `abuseipdbBlacklist` with ABUSEIPDB_BLACKLIST_ENABLED=false.
     When the database cannot answer, `abuseipdbBlacklist` is null, and so is `dropLists` until this process has
     loaded it once.
@@ -176,6 +177,8 @@ class AboutResponse(msgspec.Struct, rename="camel"):
     geoip: GeoIPInfoView
     geoip_asn: GeoIPInfoView
     links: AboutLinksView
+    geoip_provider: Annotated[Provider, msgspec.Meta(description="Provider of both GeoIP databases.")] = "maxmind"
+    geoip_source: Annotated[Source | None, msgspec.Meta(description="How this instance obtains GeoIP databases.")] = None
     asn_classification: AsnClassificationView | None = None
     drop_enabled: Annotated[
         bool, msgspec.Meta(description="Whether DROP is enabled, even when the database cannot return list metadata.")
@@ -682,20 +685,22 @@ class DatabaseHealth(msgspec.Struct, rename="camel"):
 
 
 class GeoIPHealth(msgspec.Struct, rename="camel"):
-    """The GeoLite2 databases."""
+    """The GeoIP databases."""
 
-    available: Annotated[bool, msgspec.Meta(description="Whether a usable GeoLite2 City database is loaded.")]
+    available: Annotated[bool, msgspec.Meta(description="Whether a usable GeoIP City database is loaded.")]
     db_build_date: Annotated[
         str | None,
-        msgspec.Meta(description="When MaxMind built the City database file, as ISO 8601. Null without a file."),
+        msgspec.Meta(description="When the provider built the City database file, as ISO 8601. Null without a file."),
     ]
+    provider: Annotated[Provider, msgspec.Meta(description="Selected GeoIP provider.")] = "maxmind"
+    source: Annotated[Source | None, msgspec.Meta(description="GeoIP source. Older agents may omit this.")] = None
     # Additive: optional ASN edition state; never flips overall status.
     asn_available: Annotated[
-        bool, msgspec.Meta(description="Whether a usable GeoLite2 ASN database is loaded.")
+        bool, msgspec.Meta(description="Whether a usable GeoIP ASN database is loaded.")
     ] = False
     asn_db_build_date: Annotated[
         str | None,
-        msgspec.Meta(description="When MaxMind built the ASN database file, as ISO 8601. Null without a file."),
+        msgspec.Meta(description="When the provider built the ASN database file, as ISO 8601. Null without a file."),
     ] = None
 
 

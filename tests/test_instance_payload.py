@@ -677,6 +677,8 @@ def test_build_payload_reports_access_counters_and_cached_file_stats_without_sta
     app = Litestar(route_handlers=[])
     app.state.ingestion_service = service
 
+    settings = _settings()
+
     # build_payload runs inside the heartbeat DB transaction and must never stat the filesystem.
     import os
 
@@ -686,7 +688,7 @@ def test_build_payload_reports_access_counters_and_cached_file_stats_without_sta
     monkeypatch.setattr(Path, "stat", _fail_stat)
     monkeypatch.setattr(os, "stat", _fail_stat)
 
-    payload = _build(app)
+    payload = _build(app, settings)
 
     assert payload.processed_records == 10
     assert payload.skipped_lines == 3

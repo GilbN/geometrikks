@@ -68,9 +68,9 @@ After the raw events expire, the counts remain but the command cannot recover th
 
 ## backfill-asn
 
-Top ASNs and the ASN filters skip rows without ASN data. These rows can predate ASN support or come from a period when the GeoLite2 ASN database was missing.
+Top ASNs and the ASN filters skip rows without ASN data. These rows can predate ASN support or come from a period when the GeoIP ASN database was missing.
 
-The command needs the local ASN database. If the file is missing, the command stops with an error. Start the app with [MaxMind credentials](../../get-started/geolite2.mdx) to download it.
+The command needs the local ASN database. If the file is missing, the command stops with an error. Start the app with [automatic GeoIP downloads](../../get-started/geolite2.mdx) to download it.
 
 The lookup uses current network ownership. Results for older traffic are approximate.
 

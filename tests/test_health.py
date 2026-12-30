@@ -52,7 +52,7 @@ def isolate_computed_advisories(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         health_report,
         "geoip_info",
-        lambda path, _expected_type=None: GeoIPInfoView(
+        lambda path, _expected_type=None, _provider=None: GeoIPInfoView(
             available=False,
             db_path=str(path),
             build_date=None,
@@ -752,7 +752,7 @@ def _geoip_advisories(
     monkeypatch.setattr(
         health_report,
         "geoip_info",
-        lambda path, _expected_type=None: _stale_view(
+        lambda path, _expected_type=None, _provider=None: _stale_view(
             asn_age_days if path == settings.geoip.asn_db_path else city_age_days,
             available=(
                 None if path == settings.geoip.asn_db_path else city_available

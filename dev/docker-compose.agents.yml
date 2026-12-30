@@ -1,3 +1,5 @@
+# With an empty GeoIP directory, start ui-head first. Check City in Settings > Status
+# before starting agents. For local mode, populate the directory before startup.
 # Local test stack for the multi-source / agent-mode features:
 #
 #   timescale_agent_db  dedicated TimescaleDB (own volume, host port 5433)
@@ -32,10 +34,8 @@
 #     MaxMind creds, the map keys, and the CrowdSec LAPI and AbuseIPDB
 #     settings on the head, which stay empty and therefore disabled when
 #     .env has none).
-#   - ./data/geoip (the dev mmdb) is bind-mounted rw into all five
-#     services; the entrypoint chowns it, and rw lets the agents' weekly
-#     geoip-refresh job work. Fine for a test stack, one-volume-per-agent
-#     in real deployments.
+#   - Only ui-head updates the shared GeoIP directory. Agents read the
+#     files at startup and on refresh. Give production agents separate volumes.
 #   - Server locations: all four agents share this machine's public IP,
 #     so their auto-detected locations coincide. The head below pins three of
 #     them so routes and beacons visibly split: nginx-01 in New York,
@@ -100,6 +100,10 @@ services:
     hostname: ui-head
     stop_grace_period: 20s
     environment:
+      GEOIP_PROVIDER: ${GEOIP_PROVIDER-maxmind}
+      GEOIP_SOURCE:
+      MAXMINDDB_USER_ID: ${MAXMINDDB_USER_ID:-}
+      MAXMINDDB_LICENSE_KEY: ${MAXMINDDB_LICENSE_KEY:-}
       LOGPARSER_ENABLED: "false"
       APP_ADMIN_USER: ${APP_ADMIN_USER:-admin}
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
@@ -159,8 +163,8 @@ services:
       LOGPARSER_SERVER_NAME: nginx-01
       LOGPARSER_LOG_PATHS: /var/log/access/nginx.log
       LOGPARSER_LOG_FORMATS: nginx
-      MAXMINDDB_USER_ID: ${MAXMINDDB_USER_ID:-}
-      MAXMINDDB_LICENSE_KEY: ${MAXMINDDB_LICENSE_KEY:-}
+      GEOIP_PROVIDER: ${GEOIP_PROVIDER-maxmind}
+      GEOIP_SOURCE: local
       DB_HOST: timescale_agent_db
       DB_PORT: 5432
       DB_USER: geouser
@@ -195,8 +199,8 @@ services:
       LOGPARSER_SERVER_NAME: traefik-01
       LOGPARSER_LOG_PATHS: /var/log/access/traefik.log
       LOGPARSER_LOG_FORMATS: traefik-json
-      MAXMINDDB_USER_ID: ${MAXMINDDB_USER_ID:-}
-      MAXMINDDB_LICENSE_KEY: ${MAXMINDDB_LICENSE_KEY:-}
+      GEOIP_PROVIDER: ${GEOIP_PROVIDER-maxmind}
+      GEOIP_SOURCE: local
       DB_HOST: timescale_agent_db
       DB_PORT: 5432
       DB_USER: geouser
@@ -231,8 +235,8 @@ services:
       LOGPARSER_SERVER_NAME: json-01
       LOGPARSER_LOG_PATHS: /var/log/access/nginx-json.log
       LOGPARSER_LOG_FORMATS: geometrikks-json
-      MAXMINDDB_USER_ID: ${MAXMINDDB_USER_ID:-}
-      MAXMINDDB_LICENSE_KEY: ${MAXMINDDB_LICENSE_KEY:-}
+      GEOIP_PROVIDER: ${GEOIP_PROVIDER-maxmind}
+      GEOIP_SOURCE: local
       DB_HOST: timescale_agent_db
       DB_PORT: 5432
       DB_USER: geouser
@@ -267,8 +271,8 @@ services:
       LOGPARSER_SERVER_NAME: caddy-01
       LOGPARSER_LOG_PATHS: /var/log/access/caddy.log
       LOGPARSER_LOG_FORMATS: caddy-json
-      MAXMINDDB_USER_ID: ${MAXMINDDB_USER_ID:-}
-      MAXMINDDB_LICENSE_KEY: ${MAXMINDDB_LICENSE_KEY:-}
+      GEOIP_PROVIDER: ${GEOIP_PROVIDER-maxmind}
+      GEOIP_SOURCE: local
       DB_HOST: timescale_agent_db
       DB_PORT: 5432
       DB_USER: geouser

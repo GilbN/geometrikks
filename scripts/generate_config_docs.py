@@ -88,8 +88,9 @@ CONTAINER_VARIABLES: list[tuple[str, str, str]] = [
             "At startup, the entrypoint assigns this ID to the `geometrikks` user. "
             "It sets the owner of `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`, "
             "then drops root privileges. "
+            "With `GEOIP_SOURCE=local` in the container environment, it skips the GeoIP directory. "
             "If the `app` service specifies a non-root `user:`, the entrypoint skips all ID and ownership changes. "
-            "That user must own `./logs` and the geoip volume or GeoLite2 downloads fail. "
+            "That user needs write access to `./logs` and to the GeoIP volume for automatic downloads. "
             "UID 1000 owns `/app` in the image. In `full` mode, the app rewrites `/app/.litestar.json` "
             "at startup with a temporary file in `/app`. Without write access to `/app`, "
             "startup fails with PermissionError."
@@ -102,6 +103,7 @@ CONTAINER_VARIABLES: list[tuple[str, str, str]] = [
             "Set the app's group ID to your host group ID (`id -g`). "
             "At startup, the entrypoint assigns this ID to the `geometrikks` group. "
             "It sets the owner of `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`. "
+            "With `GEOIP_SOURCE=local` in the container environment, it skips the GeoIP directory. "
             "If the `app` service specifies a non-root `user:`, the entrypoint skips these changes. "
             "See `PUID` for the permissions that user needs."
         ),

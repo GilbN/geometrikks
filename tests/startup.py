@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from geometrikks.server import lifecycle as lc
+from geometrikks.services.geoip import downloader
 
 
 def patch_startup(
@@ -21,8 +22,8 @@ def patch_startup(
     monkeypatch.setattr(lc, "migrate_database", AsyncMock())
     monkeypatch.setattr(lc, "setup_timescaledb", AsyncMock())
     monkeypatch.setattr(lc, "revoke_sessions_if_auth_changed", AsyncMock(return_value=False))
-    monkeypatch.setattr(lc, "ensure_geoip_database", ensure or AsyncMock(return_value=True))
-    monkeypatch.setattr(lc, "ensure_asn_database", ensure_asn or AsyncMock(return_value=False))
+    monkeypatch.setattr(downloader, "ensure_geoip_database", ensure or AsyncMock(return_value=True))
+    monkeypatch.setattr(downloader, "ensure_asn_database", ensure_asn or AsyncMock(return_value=False))
     resolve_self_location = AsyncMock(return_value=None)
     monkeypatch.setattr(lc, "resolve_self_location", resolve_self_location)
     monkeypatch.setattr(lc, "create_scheduler", AsyncMock(return_value=MagicMock()))

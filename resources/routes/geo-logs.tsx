@@ -111,7 +111,7 @@ function GeoLogsPage() {
           }
         />
         <p className="text-sm text-muted-foreground">
-          Geo Logs includes only requests GeoLite2 could locate. Totals can differ from Access Logs.
+          Geo Logs includes only requests with a known location. Totals can differ from Access Logs.
         </p>
         <GeoLogsMutedNote scope={muted} />
         <GeoLogsStats />

@@ -383,6 +383,9 @@ public/bundle
 pdm-pythn
 # MaxMind databases (GeoLite2 EULA - never commit; runtime DB is downloaded)
 *.mmdb
+IP2LOCATION-LITE-*.MMDB
+IP2LOCATION-LITE-*.MMDB.ZIP
+data/geoip/notices/
 !tests/GeoLite2-City-Test.mmdb
 !tests/GeoLite2-ASN-Test.mmdb
 

@@ -50,6 +50,8 @@ from geometrikks.lib.geoip import (
     ASN_DATABASE_TYPE,
     CITY_DATABASE_TYPE,
     GEOIP_LOCALES_DEFAULT,
+    Provider,
+    reader_matches,
 )
 from geometrikks.lib.utils import retries_disabled, sleep_unless_stopped
 from geometrikks.server.logging import get_logger
@@ -195,6 +197,7 @@ def open_reader_of_type(
     locales: list[str] | None = None,
     *,
     wrong_type_event: str,
+    provider: Provider = "maxmind",
 ) -> Reader | None:
     """Open a GeoIP2 database, or None when it does not open or holds another database type.
 
@@ -206,23 +209,24 @@ def open_reader_of_type(
     if reader is None:
         return None
     try:
+        matches = reader_matches(reader, expected, provider)
         database_type = reader.metadata().database_type
     except BaseException:
         reader.close()
         raise
-    if isinstance(database_type, str) and expected in database_type:
+    if matches:
         return reader
     reader.close()
     logger.warning(wrong_type_event, path=str(path), database_type=database_type, expected=expected)
     return None
 
 
-def open_asn_reader(path: Path | str, *, wrong_type_event: str) -> Reader | None:
+def open_asn_reader(path: Path | str, *, wrong_type_event: str, provider: Provider = "maxmind") -> Reader | None:
     """Open the optional ASN database, or None when it is missing or unusable. Never raises an Exception."""
     if stat_fingerprint(path) is None:
         return None
     try:
-        return open_reader_of_type(path, ASN_DATABASE_TYPE, wrong_type_event=wrong_type_event)
+        return open_reader_of_type(path, ASN_DATABASE_TYPE, wrong_type_event=wrong_type_event, provider=provider)
     except Exception:
         logger.exception("geoip_asn_database_unreadable", path=str(path))
         return None
@@ -234,6 +238,7 @@ def refresh_asn_reader(
     fingerprint: FileFingerprint | None,
     *,
     wrong_type_event: str,
+    provider: Provider = "maxmind",
 ) -> tuple[Reader | None, FileFingerprint | None]:
     """The ASN reader to use from now on, and the fingerprint of the file it has open.
 
@@ -244,7 +249,7 @@ def refresh_asn_reader(
     on_disk = stat_fingerprint(path)
     if current is not None and on_disk == fingerprint:
         return current, fingerprint
-    reader = open_asn_reader(path, wrong_type_event=wrong_type_event)
+    reader = open_asn_reader(path, wrong_type_event=wrong_type_event, provider=provider)
     if reader is not None:
         return reader, on_disk
     if current is None:
@@ -281,6 +286,7 @@ class LogIngestionService:
         locales: list[str] | None = None,
         asn_db_path: Path | str | None = None,
         *,
+        provider: Provider = "maxmind",
         repos_factory: Callable[[AsyncSession], IngestionRepos] = IngestionRepos.from_session,
         server: str = "localhost",
         batch_size: int = 100,
@@ -316,6 +322,7 @@ class LogIngestionService:
         self._repos_factory = repos_factory
         self._batch: list[ParsedLogRecord] = []
         self.geoip_path: Path|str = geoip_path
+        self.provider = provider
         self.locales: list[str] | None = locales
         self.asn_db_path: Path | str | None = asn_db_path
         self.batch_size: int = batch_size
@@ -708,6 +715,7 @@ class LogIngestionService:
             self.geoip_path,
             CITY_DATABASE_TYPE,
             self.locales,
+            provider=self.provider,
             wrong_type_event="geoip_city_database_wrong_type",
         )
 
@@ -729,6 +737,7 @@ class LogIngestionService:
                     self.asn_db_path,
                     old_asn_reader,
                     self._asn_fingerprint,
+                    provider=self.provider,
                     wrong_type_event="geoip_asn_database_wrong_type",
                 )
                 if asn_reader is None:
@@ -752,6 +761,18 @@ class LogIngestionService:
             self._city_fingerprint = stat_fingerprint(self.geoip_path)
         self._asn_fingerprint = asn_fingerprint
         return old
+
+    @property
+    def city_loaded(self) -> bool:
+        return self.is_running and self._lookups is not None
+
+    @property
+    def city_replacement_failed(self) -> bool:
+        return self.city_loaded and self._city_fingerprint != stat_fingerprint(self.geoip_path)
+
+    @property
+    def reader_builds(self) -> tuple[int, int | None] | None:
+        return self._lookups.builds if self.is_running and self._lookups else None
 
     @property
     def asn_loaded(self) -> bool:

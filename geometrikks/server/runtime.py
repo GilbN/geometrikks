@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from apscheduler.schedulers.asyncio import AsyncIOScheduler
     from litestar import Litestar
 
+    from geometrikks.config.settings import GeoIPSettings
     from geometrikks.domain.instances.heartbeat import HeartbeatWriter
     from geometrikks.domain.instances.monitor import InstanceMonitor
     from geometrikks.server.api_key_store import ApiKeyStore
@@ -129,6 +130,15 @@ def get_self_location(app: Litestar) -> SelfLocation | None:
     return getattr(app.state, "self_location", None)
 
 
+def check_geoip_files(app: Litestar, geoip: GeoIPSettings) -> None:
+    """Recheck mounted files after a schema wait, database recovery or refresh."""
+    from geometrikks.lib.geoip import ASN_DATABASE_TYPE, CITY_DATABASE_TYPE
+    from geometrikks.lib.utils import geoip_info
+
+    app.state.geoip_available = geoip_info(geoip.db_path, CITY_DATABASE_TYPE, geoip.provider).available
+    app.state.asn_available = geoip_info(geoip.asn_db_path, ASN_DATABASE_TYPE, geoip.provider).available
+
+
 def is_geoip_available(app: Litestar, *, default: bool = False) -> bool:
     """Whether a usable GeoLite2 database is loaded.
 
@@ -136,6 +146,9 @@ def is_geoip_available(app: Litestar, *, default: bool = False) -> bool:
     the health endpoint passes True (don't report degraded during boot),
     settings introspection passes False (don't claim a database exists).
     """
+    for service in (get_ingestion_service(app), get_error_ingestion_service(app)):
+        if service is not None and getattr(service, "city_loaded", False) is True:
+            return True
     return bool(getattr(app.state, "geoip_available", default))
 
 
