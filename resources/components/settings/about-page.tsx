@@ -1,9 +1,11 @@
+import { geoipLabel } from "@/lib/geoip"
 import { useEffect, useState, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import {
   Bug,
   ChevronDown,
   Copy,
+  Copyright,
   Cpu,
   Database,
   ExternalLink,
@@ -549,20 +551,72 @@ function PhoneAbuseIpdbBlacklistValues({ blacklist }: { blacklist: AbuseIpdbBlac
   )
 }
 
-function MaxMindAttribution() {
+function DataAttributionCard() {
   return (
-    <p className="mt-4 text-xs text-muted-foreground">
-      This product includes GeoLite2 data created by MaxMind, available from{" "}
-      <a
-        href="https://www.maxmind.com"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="tap-area underline underline-offset-2"
-      >
-        maxmind.com
-      </a>
-      .
-    </p>
+    <Card className="gap-4 py-4 md:col-span-2 md:gap-6 md:py-6">
+      <CardHeader className="px-4 md:px-6">
+        <div className="flex items-center gap-3">
+          <SectionIcon icon={Copyright} />
+          <CardTitle>
+            <h2>Data attribution</h2>
+          </CardTitle>
+        </div>
+      </CardHeader>
+      <CardContent className="grid gap-x-8 gap-y-4 px-4 md:grid-cols-2 md:px-6">
+        <div>
+          <h3 className="mb-1.5 text-sm font-medium">IP2Location</h3>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            City and ASN data from{" "}
+            <a
+              className="tap-area underline underline-offset-2"
+              target="_blank"
+              rel="noopener noreferrer"
+              href="https://www.ip2location.com"
+            >
+              IP2Location LITE
+            </a>
+            .
+          </p>
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+            Copyright (c) 2001-2026 Hexasoft Development Sdn. Bhd. ·{" "}
+            <a
+              className="tap-area underline underline-offset-2"
+              target="_blank"
+              rel="noopener noreferrer"
+              href="https://creativecommons.org/licenses/by-sa/4.0/"
+            >
+              CC BY-SA 4.0
+            </a>
+          </p>
+        </div>
+        <div>
+          <h3 className="mb-1.5 text-sm font-medium">MaxMind</h3>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            City and ASN data from{" "}
+            <a
+              href="https://www.maxmind.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tap-area underline underline-offset-2"
+            >
+              MaxMind GeoLite2
+            </a>
+            .
+          </p>
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+            Database and Contents Copyright (c) 2026 MaxMind, Inc. ·{" "}
+            <a
+              className="tap-area underline underline-offset-2"
+              target="_blank"
+              rel="noopener noreferrer"
+              href="https://www.maxmind.com/en/geolite/eula"
+            >
+              GeoLite EULA
+            </a>
+          </p>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -720,12 +774,13 @@ function PhoneDatabaseValues({ database }: { database: AboutResponse["database"]
 }
 
 function PhoneGeoipValues({ about }: { about: AboutResponse }) {
-  const city = geoipFreshness(about.geoip.available, about.geoip.ageDays)
+  const city = geoipFreshness(about.geoip.available, about.geoip.ageDays, about.geoipProvider)
   const cityPath = splitPath(about.geoip.dbPath)
-  const asn = geoipFreshness(about.geoipAsn.available, about.geoipAsn.ageDays)
+  const asn = geoipFreshness(about.geoipAsn.available, about.geoipAsn.ageDays, about.geoipProvider)
   const asnPath = splitPath(about.geoipAsn.dbPath)
   return (
     <>
+      <PhoneRow label="Source" value={geoipLabel(about.geoipProvider, about.geoipSource)} />
       <GeoipHeader
         name="City"
         state={
@@ -748,6 +803,7 @@ function PhoneGeoipValues({ about }: { about: AboutResponse }) {
             </>
           }
         />
+        <PhoneRow label="Build date" value={buildDateLabel(about.geoipAsn.buildDate)} />
         <PhoneRow label="File" value={<MonoChip>{asnPath.fileName}</MonoChip>} />
         {asnPath.folder && asnPath.folder !== cityPath.folder && (
           <PhoneRowDetail>in {asnPath.folder}</PhoneRowDetail>
@@ -780,12 +836,11 @@ function PhoneGeoipValues({ about }: { about: AboutResponse }) {
           </>
         )}
       </div>
-      <MaxMindAttribution />
     </>
   )
 }
 
-/** Phones: the version card, then Runtime, Database, GeoIP, DROP and the blacklist as rows that open on tap. */
+/** Keep credits visible on phones even when all the details are collapsed. */
 function PhoneAbout({ about }: { about: AboutResponse }) {
   return (
     <div className="space-y-4">
@@ -831,6 +886,7 @@ function PhoneAbout({ about }: { about: AboutResponse }) {
           </SummarySection>
         )}
       </div>
+      <DataAttributionCard />
     </div>
   )
 }
@@ -850,8 +906,8 @@ export function AboutPage() {
 
   if (isMobile) return <PhoneAbout about={data} />
 
-  const geoip = geoipFreshness(data.geoip.available, data.geoip.ageDays)
-  const asn = geoipFreshness(data.geoipAsn.available, data.geoipAsn.ageDays)
+  const geoip = geoipFreshness(data.geoip.available, data.geoip.ageDays, data.geoipProvider)
+  const asn = geoipFreshness(data.geoipAsn.available, data.geoipAsn.ageDays, data.geoipProvider)
   const dbReachable = data.database.postgresVersion !== null
 
   return (
@@ -944,6 +1000,9 @@ export function AboutPage() {
             <SectionIcon icon={Globe2} />
             <CardTitle>GeoIP databases</CardTitle>
           </div>
+          <p className="text-sm text-muted-foreground">
+            {geoipLabel(data.geoipProvider, data.geoipSource)}
+          </p>
         </CardHeader>
         <CardContent>
           <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
@@ -1014,7 +1073,6 @@ export function AboutPage() {
               )}
             </div>
           </div>
-          <MaxMindAttribution />
         </CardContent>
       </Card>
 
@@ -1025,6 +1083,8 @@ export function AboutPage() {
       {data.abuseipdbBlacklist && (
         <AbuseIpdbBlacklistCard blacklist={data.abuseipdbBlacklist} wide={!data.dropLists} />
       )}
+
+      <DataAttributionCard />
 
       <Card className="md:col-span-2">
         <CardContent className="flex flex-wrap gap-2 py-4">

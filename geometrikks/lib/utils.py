@@ -10,22 +10,23 @@ import aiofiles.os
 import maxminddb
 import msgspec
 
+from geometrikks.lib.geoip import Provider, matches_edition
 from geometrikks.server.logging import get_logger
 
 logger = get_logger(__name__)
 
 
 class GeoIPInfoView(msgspec.Struct, rename="camel"):
-    """A GeoLite2 database file."""
+    """A GeoIP database file."""
 
-    available: Annotated[bool, msgspec.Meta(description="Whether the file exists and opens as a MaxMind database.")]
+    available: Annotated[bool, msgspec.Meta(description="Whether the file exists and opens as the expected database type.")]
     db_path: Annotated[
         str,
         msgspec.Meta(
             description="The configured path, from GEOIP_DB_PATH or GEOIP_ASN_DB_PATH, even when no file is there."
         ),
     ]
-    build_date: Annotated[datetime | None, msgspec.Meta(description="When MaxMind built the file, from its metadata.")]
+    build_date: Annotated[datetime | None, msgspec.Meta(description="When the provider built the file, from its metadata.")]
     age_days: Annotated[int | None, msgspec.Meta(description="Whole days since `buildDate`.")]
 
 def retries_disabled() -> bool:
@@ -106,7 +107,7 @@ async def wait_for_path(
     )
     return False
 
-def geoip_info(db_path: Path, expected_type: str | None = None) -> GeoIPInfoView:
+def geoip_info(db_path: Path, expected_type: str | None = None, provider: Provider = "maxmind") -> GeoIPInfoView:
     """Build date and age from mmdb metadata; degrades when missing.
 
     With ``expected_type``, a database whose type does not contain it is unavailable too.
@@ -114,7 +115,9 @@ def geoip_info(db_path: Path, expected_type: str | None = None) -> GeoIPInfoView
     try:
         with maxminddb.open_database(str(db_path)) as reader:
             metadata = reader.metadata()
-        if expected_type is not None and expected_type not in metadata.database_type:
+        if expected_type is not None and not matches_edition(
+            metadata.database_type, expected_type, provider, getattr(metadata, "ip_version", None)
+        ):
             raise ValueError(f"expected a {expected_type} database, got {metadata.database_type}")
         build: datetime = datetime.fromtimestamp(metadata.build_epoch, tz=UTC)
         age_days: int = (datetime.now(UTC) - build).days

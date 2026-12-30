@@ -126,10 +126,10 @@ CITY_DATABASE_MISSING = Advisory(
         "type, so log ingestion cannot start."
     ),
     detail=(
-        "The app keeps serving the UI, but ingestion stays stopped until a usable "
-        "City database is available. If MaxMind credentials and scheduled jobs are "
-        "enabled, the geoip-refresh job retries the download; otherwise replace the "
-        "database file or configure credentials and restart the app."
+        "You can still use the app. If you configured MaxMind credentials and enabled scheduled jobs, "
+        "Refresh GeoIP databases (MaxMind) retries the download. Otherwise, replace the City file "
+        "or configure credentials and restart the app. For downloads without a MaxMind account, "
+        "set GEOIP_PROVIDER=ip2location and remove any source or path overrides."
     ),
     remedy="MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY",
 )

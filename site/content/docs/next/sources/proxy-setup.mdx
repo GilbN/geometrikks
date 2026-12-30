@@ -203,6 +203,6 @@ For an [agent](./multiple-sources.mdx) with `APP_MODE=agent`, check two places.
 - **Settings > Status** on the head shows CDN advisories within about 5 minutes. Every 5 minutes the head scans the last hour of Access Logs rows in the shared database. The scan covers only sources with `LOGPARSER_SEND_LOGS=true`.
 - **Settings > Agents** shows private peer advisories in the agent's row. The database scan cannot detect private peers because GeoMetrikks never stores those lines. The agent reports them in `/health` and its logs. Its heartbeat sends the advisory to the head.
 
-CDN detection requires the GeoLite2 ASN database and the ASN on a parsed access log row. Without the database, all peers count as private or other, even if every request comes from a CDN. With `LOGPARSER_SEND_LOGS=false`, GeoMetrikks creates no access row. Only private peer detection works.
+CDN detection requires the GeoIP ASN database and the ASN on a parsed access log row. Without the database, all peers count as private or other, even if every request comes from a CDN. With `LOGPARSER_SEND_LOGS=false`, GeoMetrikks creates no access row. Only private peer detection works.
 
 For Cloudflare and Fastly, GeoMetrikks checks local copies of [Cloudflare's ranges](https://www.cloudflare.com/ips/) and [Fastly's ranges](https://api.fastly.com/public-ip-list). New ranges count only after GeoMetrikks updates its copies. For other CDNs, GeoMetrikks checks the ASN alone. Akamai publishes no list. On a quiet server, iCloud Private Relay traffic through Akamai can trigger an Akamai advisory.

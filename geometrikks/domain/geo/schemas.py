@@ -25,7 +25,7 @@ EchoedFrom = Annotated[str, msgspec.Meta(description="The request's `fromTimesta
 EchoedTo = Annotated[str, msgspec.Meta(description="The request's `toTimestamp`, echoed as ISO 8601.")]
 AsnOrganization = Annotated[
     str | None,
-    msgspec.Meta(description="The network's name from the GeoLite2 ASN database. Null when it has none."),
+    msgspec.Meta(description="The network's name from the ASN database. Null when it has none."),
 ]
 DistinctIps = Annotated[int, msgspec.Meta(description="Distinct client IPs among the events.")]
 

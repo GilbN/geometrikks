@@ -237,7 +237,7 @@ async def agent_health_check_job(
 
 
 async def refresh_geoip_job(settings: Settings, app: Litestar | None) -> None:
-    """Refresh the GeoLite2 databases, then reload the ingestion readers when
+    """Refresh the GeoIP databases, then reload the ingestion readers when
     a file on disk no longer matches what the readers have open.
 
     The staleness check (not a download-succeeded flag) also picks up files
@@ -254,25 +254,23 @@ async def refresh_geoip_job(settings: Settings, app: Litestar | None) -> None:
     # force: a run of this job (scheduled or the Settings Run button) means
     # "fetch a fresh copy now"; the staleness gate stays for startup only.
     result = await downloader.refresh_geoip_databases(settings.geoip, force=True)
+    errors = result.errors
 
     if app is not None:
-        from geometrikks.lib.geoip import ASN_DATABASE_TYPE
-        from geometrikks.lib.utils import geoip_info
         from geometrikks.server import runtime
 
-        # /health and the settings overlay read these; a successful download after
-        # a degraded start must flip them without a restart.
-        app.state.geoip_available = geoip_info(settings.geoip.db_path).available
-        app.state.asn_available = geoip_info(settings.geoip.asn_db_path, ASN_DATABASE_TYPE).available
+        runtime.check_geoip_files(app, settings.geoip)
 
         # Each service reloads on its own, so one failed reload never blocks the
-        # other. An access failure still fails the job; an error log failure is
-        # only logged, since error sources stay out of /health and the advisories.
+        # other. Report a failed City replacement even if the open reader
+        # can still serve lookups.
         access_failure: Exception | None = None
         service = runtime.get_ingestion_service(app)
         try:
             if service is not None and service.readers_stale():
                 await service.reload_readers()
+                if getattr(service, "city_replacement_failed", False) is True:
+                    raise RuntimeError("City replacement failed. The previous database is still loaded.")
         except Exception as exc:
             access_failure = exc
 
@@ -286,11 +284,21 @@ async def refresh_geoip_job(settings: Settings, app: Litestar | None) -> None:
                     "error_log_geoip_reload_failed", path=str(error_service.geoip_path), error=str(exc)
                 )
 
+        # When both services run, the access reader determines job status.
+        # The error log service reports its own failures above.
+        active = service if service is not None else error_service
         if access_failure is not None:
-            raise access_failure
+            if not errors:
+                raise access_failure
+            errors.append(str(access_failure))
+        elif service is None and error_service is not None and error_service.reload_failed is True and error_service.city_loaded:
+            errors.append("City replacement failed for error logs. The previous database is still loaded.")
+        elif active is not None and active.asn_loaded is True and active.readers_stale():
+            # After a successful City reload, only a retained ASN reader can still be stale.
+            errors.append("ASN replacement failed. The previous database is still loaded.")
 
-    if result.errors:
-        raise RuntimeError("GeoLite2 refresh failed: " + "; ".join(result.errors))
+    if errors:
+        raise RuntimeError("GeoIP refresh failed: " + "; ".join(errors))
 
 
 async def create_scheduler(
@@ -306,7 +314,7 @@ async def create_scheduler(
     Scheduled Jobs (mode="full"):
     - Location last_hit refresh: every 10 minutes by default (SCHEDULER_LOCATION_REFRESH_INTERVAL_MINUTES)
     - Full CAGG refresh: Every 6 hours (rows that arrived too late for the refresh policies)
-    - GeoLite2 refresh: weekly by default
+    - GeoIP refresh: weekly by default
     - Proxy peer scan: every 5 minutes, when APP_PROXY_ADVISORY is on
     - Agent health check: every minute, logs agent state changes
     - Release check: every 12 hours, when APP_UPDATE_CHECK is on
@@ -314,7 +322,7 @@ async def create_scheduler(
     - CrowdSec decision-stream poll, when the integration is on
 
     An agent instance (mode="agent") only tails logs into a schema the
-    primary instance owns, so it registers just the GeoLite2 refresh and the
+    primary instance owns, so it registers just the GeoIP refresh and the
     server-location refresh. The other jobs are either primary-only maintenance
     (CAGGs, location last_hit, proxy peer scan) or CrowdSec, which agents
     never wire up.
@@ -369,20 +377,16 @@ async def create_scheduler(
         )
         logger.info("Scheduled full CAGG refresh every 6 hours")
 
-    # Weekly GeoLite2 refresh, City + ASN editions in one job (only meaningful
-    # when credentials are set; the ensure functions no-op safely otherwise),
-    # followed by an ingestion reader reload when the files changed.
-    # Runs in every mode: an agent still needs its own local databases kept
-    # current. One job id: the Settings UI looks up "geoip-refresh" by name.
+    # Each agent must reopen its own readers, even with a shared read-only mount.
     scheduler.add_job(
         refresh_geoip_job,
         IntervalTrigger(days=settings.geoip.refresh_days),
         id="geoip-refresh",
-        name="Refresh GeoLite2 databases from MaxMind",
+        name=f"Refresh GeoIP databases ({settings.geoip.definition.label})",
         args=[settings, app],
         replace_existing=True,
     )
-    logger.info("Scheduled GeoLite2 refresh every %d day(s)", settings.geoip.refresh_days)
+    logger.info("Scheduled GeoIP refresh every %d day(s)", settings.geoip.refresh_days)
 
     # A composed UI head needs this job only when automatic detection can
     # refresh its process-local server location. Ingesting instances also persist the

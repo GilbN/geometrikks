@@ -28,10 +28,10 @@ class ErrorLogLine(msgspec.Struct, kw_only=True, rename="camel"):
     country_name: Annotated[str | None, msgspec.Meta(description="The client's country name from GeoIP.")]
     city: Annotated[str | None, msgspec.Meta(description="The client's city from GeoIP.")]
     autonomous_system_number: Annotated[
-        int | None, msgspec.Meta(description="The client's autonomous system number from GeoLite2 ASN.")
+        int | None, msgspec.Meta(description="The client's autonomous system number from the ASN database.")
     ]
     autonomous_system_organization: Annotated[
-        str | None, msgspec.Meta(description="The client's network name from GeoLite2 ASN.")
+        str | None, msgspec.Meta(description="The client's network name from the ASN database.")
     ]
     method: Annotated[str | None, msgspec.Meta(description="The HTTP request method, when logged.")]
     url: Annotated[str | None, msgspec.Meta(description="The request path and query, when logged.")]

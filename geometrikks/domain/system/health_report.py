@@ -34,7 +34,7 @@ from geometrikks.lib.advisories import (
     outdated_extensions_advisory,
     scheduled_jobs_failing_advisory,
 )
-from geometrikks.lib.geoip import ASN_DATABASE_TYPE
+from geometrikks.lib.geoip import ASN_DATABASE_TYPE, CITY_DATABASE_TYPE
 from geometrikks.lib.utils import geoip_info
 from geometrikks.server import runtime
 from geometrikks.server.scheduler_tracking import failing_job_names
@@ -47,6 +47,24 @@ MAXMIND_REFRESH_WINDOW_DAYS = 30
 WRITE_FAILURE_WINDOW = timedelta(minutes=5)
 
 
+def _source_recovery(settings: Settings, *, asn: bool) -> str:
+    geoip = settings.geoip
+    if geoip.effective_source == "releases":
+        instruction = "Check access to geoip.geometrikks.dev and GitHub Releases."
+    else:
+        path = geoip.asn_db_path if asn else geoip.db_path
+        instruction = f"Supply a usable {geoip.definition.label} file at {path}."
+    if not settings.scheduler.enabled:
+        return instruction + " Restart this instance to retry."
+    if settings.is_agent:
+        return instruction + " Restart this agent or wait for its next refresh."
+    return instruction + f" In Settings > Scheduler, select Run now for Refresh GeoIP databases ({geoip.definition.label})."
+
+
+def _custom_source(settings: Settings) -> bool:
+    return settings.geoip.effective_source == "releases" or settings.geoip.source == "local"
+
+
 def _asn_missing_advisory(settings: Settings) -> Advisory:
     """Warn that requests are stored without ASN data, with the next step for this install."""
     path = settings.geoip.asn_db_path
@@ -56,7 +74,13 @@ def _asn_missing_advisory(settings: Settings) -> Advisory:
     elif settings.is_agent:
         load_step = "Restart this agent to {}, or wait for its next refresh."
     else:
-        load_step = "To {} now, open Settings > Scheduler and run the GeoLite2 refresh."
+        load_step = "To {} now, open Settings > Scheduler and run the GeoIP refresh."
+    if _custom_source(settings):
+        return Advisory(
+            id="asn-database-missing", severity="warning",
+            summary=f"{settings.geoip.definition.label} ASN is not loaded. Requests lack network details.",
+            detail=_source_recovery(settings, asn=True),
+        )
     if geoip_info(path, ASN_DATABASE_TYPE).available:
         next_step = f"The file at {path} is usable but not loaded. {load_step.format('load it')}"
         next_step += " If this warning stays, check the app log for a City database error."
@@ -75,9 +99,30 @@ def _asn_missing_advisory(settings: Settings) -> Advisory:
     )
 
 
-def _stale_geoip_advisories(settings: Settings) -> list[Advisory]:
+type ReaderDates = tuple[datetime | None, datetime | None]
+
+
+def _reader_dates(app: Litestar, ingestion_service: LogIngestionService | None) -> ReaderDates | None:
+    def reader_date(epoch: int | None) -> datetime | None:
+        if not isinstance(epoch, int) or epoch <= 0:
+            return None
+        try:
+            return datetime.fromtimestamp(epoch, UTC)
+        except (ValueError, OverflowError, OSError):
+            # A locally supplied MMDB can store an epoch outside datetime's range.
+            return None
+
+    builds = getattr(ingestion_service, "reader_builds", None)
+    if builds is None:
+        builds = getattr(runtime.get_error_ingestion_service(app), "reader_builds", None)
+    if isinstance(builds, tuple):
+        return reader_date(builds[0]), reader_date(builds[1])
+    return None
+
+
+def _stale_geoip_advisories(settings: Settings, reader_dates: ReaderDates | None) -> list[Advisory]:
     editions = [
-        ("City", settings.geoip.db_path, None, "geoip-database-stale"),
+        ("City", settings.geoip.db_path, CITY_DATABASE_TYPE, "geoip-database-stale"),
         ("ASN", settings.geoip.asn_db_path, ASN_DATABASE_TYPE, "asn-database-stale"),
     ]
     advisories: list[Advisory] = []
@@ -85,30 +130,37 @@ def _stale_geoip_advisories(settings: Settings) -> list[Advisory]:
     refresh_days = settings.geoip.refresh_days
     refresh_interval = f"{refresh_days} {'day' if refresh_days == 1 else 'days'}"
     long_cadence = refresh_days > MAXMIND_REFRESH_WINDOW_DAYS
-    for edition, path, expected_type, advisory_id in editions:
-        info = geoip_info(path, expected_type)
-        if (
-            not info.available
-            or info.age_days is None
-            or info.age_days <= MAXMIND_REFRESH_WINDOW_DAYS
-        ):
+    for index, (edition, path, expected_type, advisory_id) in enumerate(editions):
+        if reader_dates is None:
+            age_days = geoip_info(path, expected_type, settings.geoip.provider).age_days
+        else:
+            build = reader_dates[index]
+            age_days = (datetime.now(UTC) - build).days if build else None
+        if age_days is None or age_days <= MAXMIND_REFRESH_WINDOW_DAYS:
+            continue
+        if _custom_source(settings):
+            advisories.append(Advisory(
+                id=advisory_id, severity="warning",
+                summary=f"The {settings.geoip.definition.label} {edition} database is {age_days} days old.",
+                detail=_source_recovery(settings, asn=edition == "ASN"),
+            ))
             continue
         if long_cadence:
             if credentials_available:
                 summary = (
-                    f"The GeoLite2 {edition} database is {info.age_days} days old and "
+                    f"The GeoLite2 {edition} database is {age_days} days old and "
                     "is outside MaxMind's 30-day refresh window."
                 )
             else:
                 summary = (
-                    f"The GeoLite2 {edition} database is {info.age_days} days old and "
+                    f"The GeoLite2 {edition} database is {age_days} days old and "
                     "cannot refresh automatically because no MaxMind credentials are "
                     "configured, which is outside MaxMind's 30-day refresh window."
                 )
 
             if settings.scheduler.enabled:
                 detail = (
-                    "The app keeps using the stale database. The geoip-refresh job "
+                    "The app keeps using the stale database. The GeoIP refresh job "
                     f"runs every {refresh_interval}, which exceeds MaxMind's 30-day "
                     "window."
                 )
@@ -139,7 +191,7 @@ def _stale_geoip_advisories(settings: Settings) -> list[Advisory]:
             detail += (
                 f" For automatic refresh, {', '.join(automatic_steps)}, then restart "
                 "the app. After the restart, when database services are active, open "
-                "Settings > Scheduler, find geoip-refresh, and select Run now. Check "
+                "Settings > Scheduler, find Refresh GeoIP databases, and select Run now. Check "
                 "Last run and the app logs if it fails."
             )
             advisories.append(Advisory(
@@ -154,17 +206,17 @@ def _stale_geoip_advisories(settings: Settings) -> list[Advisory]:
             remedy = None
             if settings.scheduler.enabled:
                 summary = (
-                    f"The GeoLite2 {edition} database is {info.age_days} days old and "
+                    f"The GeoLite2 {edition} database is {age_days} days old and "
                     "is outside MaxMind's 30-day refresh window."
                 )
                 detail = (
                     "The app keeps using the stale database. In Settings > Scheduler, "
-                    "find geoip-refresh and select Run now. If it fails, check Last run "
+                    "find Refresh GeoIP databases and select Run now. If it fails, check Last run "
                     "and the app logs for the error."
                 )
             else:
                 summary = (
-                    f"The GeoLite2 {edition} database is {info.age_days} days old and "
+                    f"The GeoLite2 {edition} database is {age_days} days old and "
                     "automatic refresh is disabled."
                 )
                 detail = (
@@ -184,7 +236,7 @@ def _stale_geoip_advisories(settings: Settings) -> list[Advisory]:
             if settings.scheduler.enabled:
                 detail = (
                     "The app keeps using the stale database even though MaxMind requires "
-                    "a fresh copy within 30 days. The geoip-refresh job checks for a "
+                    "a fresh copy within 30 days. The GeoIP refresh job checks for a "
                     f"replacement every {refresh_interval}, but it cannot download one "
                     "without credentials. Configure the credentials below and restart "
                     "the app so it loads them; inspect the job in Scheduler and the app "
@@ -198,14 +250,14 @@ def _stale_geoip_advisories(settings: Settings) -> list[Advisory]:
                     "reader loads it; MaxMind credentials are not required for manual "
                     "replacement. For automatic refresh, configure the credentials "
                     "below, set SCHEDULER_ENABLED=true, restart the app, then find "
-                    "geoip-refresh in Settings > Scheduler and select Run now or wait "
+                    "Refresh GeoIP databases in Settings > Scheduler and select Run now or wait "
                     "for its next run."
                 )
             advisories.append(Advisory(
                 id=advisory_id,
                 severity="warning",
                 summary=(
-                    f"The GeoLite2 {edition} database is {info.age_days} days old and "
+                    f"The GeoLite2 {edition} database is {age_days} days old and "
                     "cannot refresh automatically because no MaxMind credentials are "
                     "configured, which is outside MaxMind's 30-day refresh window."
                 ),
@@ -254,7 +306,9 @@ def _write_failures_advisory(service: LogIngestionService, now: datetime) -> Adv
     )
 
 
-def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
+def collect_advisories(
+    app: Litestar, settings: Settings, *, reader_dates: ReaderDates | None = None,
+) -> list[Advisory]:
     from geometrikks.server import timescale
 
     advisories: list[Advisory] = runtime.get_advisories(app).snapshot()
@@ -267,7 +321,14 @@ def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
             or getattr(service, "start_failure", None) == "geoip"
         )
     ):
-        advisories.append(CITY_DATABASE_MISSING)
+        if _custom_source(settings):
+            advisories.append(Advisory(
+                id=CITY_DATABASE_MISSING.id, severity="warning",
+                summary=f"{settings.geoip.definition.label} City is unavailable. Access log ingestion cannot start.",
+                detail=_source_recovery(settings, asn=False),
+            ))
+        else:
+            advisories.append(CITY_DATABASE_MISSING)
     if service is not None and getattr(service, "unexpected_stop", False):
         advisories.append(INGESTION_STOPPED)
     if service is not None and service.failed_batches > 0:
@@ -349,7 +410,7 @@ def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
                     "succeeds. Check proxy_scan_failed in the app log for the cause."
                 ),
             ))
-    advisories.extend(_stale_geoip_advisories(settings))
+    advisories.extend(_stale_geoip_advisories(settings, reader_dates or _reader_dates(app, service)))
     scheduler = runtime.get_scheduler(app)
     if scheduler is not None:
         job_names = failing_job_names(scheduler.get_jobs(), runtime.get_scheduler_tracker(app))
@@ -481,9 +542,16 @@ def build_health_response(
 
     poller = runtime.get_crowdsec_poller(app)
 
+    reader_dates = _reader_dates(app, ingestion_service)
+    if reader_dates is not None:
+        city_date, asn_date = reader_dates
+    else:
+        city_date = geoip_info(settings.geoip.db_path, CITY_DATABASE_TYPE, settings.geoip.provider).build_date
+        asn_date = geoip_info(settings.geoip.asn_db_path, ASN_DATABASE_TYPE, settings.geoip.provider).build_date
+
     return HealthResponse(
-        # geoip does not flip status on its own: without a GeoLite2 database
-        # file, ingestion refuses to start and ingestion.running reflects that.
+        # A missing City file affects health through access log ingestion.
+        # A head with collection disabled can still be healthy.
         status="healthy"
         if (
             db_reachable
@@ -498,14 +566,15 @@ def build_health_response(
             reachable=db_reachable,
             services_active=services_active,
         ),
-        # build_date comes from the mmdb metadata (geoip_info), the actual
-        # GeoLite2 build, not the file's mtime.
+        # An open reader can still serve an older build after a failed file swap.
         geoip=GeoIPHealth(
             # default=True: don't report degraded while startup is still running.
             available=runtime.is_geoip_available(app, default=True),
-            db_build_date=_iso(geoip_info(settings.geoip.db_path).build_date),
+            provider=settings.geoip.provider,
+            source=settings.geoip.effective_source,
+            db_build_date=_iso(city_date),
             asn_available=runtime.is_asn_available(app, default=True),
-            asn_db_build_date=_iso(geoip_info(settings.geoip.asn_db_path, ASN_DATABASE_TYPE).build_date),
+            asn_db_build_date=_iso(asn_date),
         ),
         # CrowdSec is an optional integration: a down LAPI never flips
         # `status`. lapi_reachable is the stream poller's cached verdict;
@@ -521,5 +590,5 @@ def build_health_response(
             if settings.is_agent
             else None
         ),
-        advisories=collect_advisories(app, settings),
+        advisories=collect_advisories(app, settings, reader_dates=reader_dates),
     )

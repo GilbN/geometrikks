@@ -27,7 +27,7 @@ Yes. The GHCR image runs on `linux/amd64` and `linux/arm64`. See the [Quickstart
 
 ## The map is empty
 
-1. Look for the message "Geo lookups disabled: no GeoLite2 database". If you see it, [restore GeoLite2](#what-does-the-geo-degraded-banner-mean) first. GeoMetrikks cannot record traffic without it.
+1. Look for a missing City database warning. If you see it, [restore City](#what-does-the-geo-degraded-banner-mean) first. GeoMetrikks cannot record traffic without it.
 2. Open Settings > Status. Check that the file in `LOGPARSER_LOG_PATHS` or selector in `LOKI_QUERIES` receives traffic in a [format GeoMetrikks can read](../get-started/quickstart.mdx#point-it-at-your-logs). For Nginx Proxy Manager, use the extra JSON log.
 3. Check for new log lines since startup. GeoMetrikks starts at the end of each file. Use [`import-logs`](./cli/import-logs.mdx) to load earlier requests.
 4. Check that your proxy logs the visitor's address. Settings > Status can warn you if it records a CDN, tunnel or upstream proxy address. See [Real client IP behind a proxy](../sources/proxy-setup.mdx).
@@ -74,10 +74,8 @@ Enable hardware acceleration in your browser settings. If the problem continues,
 
 ## What does the geo-degraded banner mean?
 
-"Geo lookups disabled: no GeoLite2 database" means the app has no usable GeoLite2 City database. The sidebar status dot shows Degraded. The web interface and API still show stored data, but GeoMetrikks cannot record new traffic.
+Access log collection needs a usable City database. You can still view stored data and collect error logs.
 
-1. Check `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` in `.env`. The message names both settings even if you already set them.
-2. If either value is missing or incorrect, correct it in `.env`. Run `docker compose up -d` to recreate the container and download the database at startup.
-3. If both values are correct, open Settings > Scheduler. Select Run now for "Refresh GeoLite2 databases from MaxMind" to retry a failed download.
+Check the provider and source in **Settings > Status**. Follow the [recovery steps for that source](../get-started/geolite2.mdx#geo-degraded-mode). After you change `.env`, run `docker compose up -d` to apply the new settings.
 
-The job runs every `GEOIP_REFRESH_DAYS` days, 7 by default. When the job finds a usable database, ingestion starts by itself. See [Geo-degraded mode](../get-started/geolite2.mdx#geo-degraded-mode).
+The GeoIP refresh runs every `GEOIP_REFRESH_DAYS` days, 7 by default. When the job finds a usable database, ingestion starts by itself. See [Geo-degraded mode](../get-started/geolite2.mdx#geo-degraded-mode).

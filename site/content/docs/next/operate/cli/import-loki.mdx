@@ -10,7 +10,7 @@ GeoMetrikks starts reading [Grafana Loki](../../sources/loki.mdx) when the app s
 Before you start, check the following requirements.
 
 - Set `LOKI_URL` and `LOKI_QUERIES`. The command stops with an error if either is missing.
-- Check that GeoLite2 City is available, as for [`import-logs`](./import-logs.mdx#files). If the ASN database is missing, use [`backfill-asn`](./backfills.mdx#backfill-asn) later to fill in ASN data.
+- Check that GeoIP City is available, as for [`import-logs`](./import-logs.mdx#files). If the ASN database is missing, use [`backfill-asn`](./backfills.mdx#backfill-asn) later to fill in ASN data.
 - Check the [time range and overlap limits](#gotchas). If a live file shares the server name, specify `--before` to avoid an incorrect cutoff.
 
 ```bash

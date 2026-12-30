@@ -813,3 +813,29 @@ def test_a_zone_index_is_refused() -> None:
 def test_ignore_ips_matches_either_form_of_an_ipv4_address(ignored: str, logged: str) -> None:
     is_ignored = make_cached_ignore_check([ignored])
     assert is_ignored(logged)
+
+
+def test_ip2location_filters_placeholders_and_preserves_axis_coordinates():
+    parser = LogParser(source_label="test", send_logs=True, log_format="nginx", provider="ip2location")
+    city = fake_city()
+    city.location.latitude = 0
+    city.location.accuracy_radius = None
+    city.city.name = "-"
+    city.postal.code = "A" * 30
+    city.country.name = "B" * 160
+    lookup = cast(Any, lambda ip: city)
+
+    record = parser.parse_line(ASN_TEST_LINE, lookup)
+    assert record and record.access_log and record.geo_data
+    assert record.geo_data.accuracy_radius_km is None
+    assert record.geo_data.postal_code == "A" * 20
+    assert record.geo_data.country_name == record.access_log.country_name == "B" * 100
+    assert record.geo_data.city is record.access_log.city is None
+
+    city.location.longitude = 0
+    record = parser.parse_line(ASN_TEST_LINE, lookup)
+    assert record and record.access_log and record.geo_data is None
+    city.location.latitude = 20
+    city.country.iso_code = "-"
+    record = parser.parse_line(ASN_TEST_LINE, lookup)
+    assert record and record.access_log and record.geo_data is None and record.access_log.country_code is None

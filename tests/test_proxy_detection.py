@@ -134,7 +134,7 @@ def collect(monkeypatch, *, service=None, scan=None, proxy_advisory=True):
     monkeypatch.setattr(runtime, "get_ingestion_service", lambda app: service)
     monkeypatch.setattr(runtime, "is_asn_available", lambda app, default: True)
     monkeypatch.setattr(timescale, "get_server_name_pollution", lambda: None)
-    monkeypatch.setattr(health_report, "_stale_geoip_advisories", lambda settings: [])
+    monkeypatch.setattr(health_report, "_stale_geoip_advisories", lambda settings, reader_dates: [])
     if scan is not None:
         monkeypatch.setattr(proxy_scan, "get_scan_findings", lambda: scan)
     settings = SimpleNamespace(

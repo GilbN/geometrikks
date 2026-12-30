@@ -15,7 +15,7 @@ def _city_advisories(monkeypatch, *, available: bool, ingestion_enabled: bool):
     monkeypatch.setattr(
         health_report,
         "geoip_info",
-        lambda path, _expected_type=None: GeoIPInfoView(
+        lambda path, _expected_type=None, _provider=None: GeoIPInfoView(
             available=available,
             db_path=str(path),
             build_date=None,

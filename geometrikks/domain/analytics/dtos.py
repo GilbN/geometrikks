@@ -338,7 +338,7 @@ class TopUserAgentsResponse(msgspec.Struct, rename="camel"):
 
 AsnOrganization = Annotated[
     str | None,
-    msgspec.Meta(description="The network's name from the GeoLite2 ASN database. Null when it has none."),
+    msgspec.Meta(description="The network's name from the ASN database. Null when it has none."),
 ]
 
 

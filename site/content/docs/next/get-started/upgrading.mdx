@@ -7,6 +7,8 @@ description: Upgrade GeoMetrikks and its database extensions, update renamed set
 
 Before you skip several releases, check the [changelog](../reference/changelog.mdx). Entries marked **Breaking** tell you what to change.
 
+If you set `GEOIP_DB_PATH` or `GEOIP_ASN_DB_PATH`, [check the paths](#custom-geoip-paths) before you upgrade.
+
 With the default `latest` tag, each pull can install a new release. To control when you upgrade, set the `image:` tag to a specific version such as `0.29.1`. Change the tag when you are ready to upgrade. The [Quickstart](./quickstart.mdx#docker-image-tags) lists the available tags.
 
 If you run [several instances](#several-instances), plan to upgrade them together. Check whether the release [rebuilds aggregates](#slow-first-start-after-some-upgrades). A rebuild can erase history older than the raw data retention period.
@@ -74,6 +76,18 @@ If you manage PostgreSQL separately, stop GeoMetrikks and all agents first. Conn
 If the full instance and agents share a database, upgrade all instances to the same release together. The full instance migrates the schema. Agents wait for the migration and never run it themselves.
 
 During a rolling upgrade, an older agent can encounter an unknown schema revision. The agent logs a warning and continues. If you leave the old agent running, every insert can fail. The [server rename](#hostname-became-server) is one example. See [Multiple sources](../sources/multiple-sources.mdx) for agent setup.
+
+## Custom GeoIP paths
+
+GeoMetrikks cannot start if City and ASN point to the same file. Give each database a separate path.
+
+If you already supply IP2Location files, set `GEOIP_PROVIDER=ip2location` and `GEOIP_SOURCE=local`.
+
+Check both filenames and any symlink targets. GeoMetrikks cannot start if either uses the other provider's default filename.
+For example, rename IP2Location files stored as `GeoLite2-City.mmdb` or `GeoLite2-ASN.mmdb`.
+Update the paths in `.env` and any volume mounts to match.
+
+See [local GeoIP files](./geolite2.mdx#databases-you-download-yourself) for the filenames and mount settings.
 
 ## If you disabled ASN lookups
 

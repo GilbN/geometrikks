@@ -68,11 +68,13 @@ Most installs set these. The compose file sets `DB_HOST` for you.
 
 | Variable | Default | Description |
 |---|---|---|
-| `GEOIP_DB_PATH` | `data/geoip/GeoLite2-City.mmdb` | Path to GeoIP2/GeoLite2 database file |
+| `GEOIP_PROVIDER` | `maxmind` | Provider for both City and ASN. Set ip2location for public downloads without credentials. |
+| `GEOIP_SOURCE` | - | Use local for files you manage. IP2Location defaults to releases. MaxMind defaults to direct with both credentials and local otherwise. Explicit direct requires MaxMind credentials. |
+| `GEOIP_DB_PATH` | `data/geoip/GeoLite2-City.mmdb` | City database path. IP2Location defaults to data/geoip/IP2LOCATION-LITE-DB11.MMDB. |
 | `GEOIP_LOCALES` | `["en"]` | List of GeoIP locales to use |
 | `MAXMINDDB_USER_ID` | - | MaxMind account ID for GeoLite2 auto-download |
 | `MAXMINDDB_LICENSE_KEY` | - | MaxMind license key for GeoLite2 auto-download |
-| `GEOIP_ASN_DB_PATH` | `data/geoip/GeoLite2-ASN.mmdb` | Path to the GeoLite2 ASN database file. Downloads use the same MaxMind credentials as the City database. If no usable ASN database is loaded, GeoMetrikks records requests without ASN data. |
+| `GEOIP_ASN_DB_PATH` | `data/geoip/GeoLite2-ASN.mmdb` | ASN database path. IP2Location defaults to data/geoip/IP2LOCATION-LITE-ASN.MMDB. If no usable ASN database is loaded, GeoMetrikks records requests without ASN data. |
 
 ## Container and compose variables
 
@@ -80,8 +82,8 @@ The image and the supplied `docker-compose.yml` read these variables. The app do
 
 | Variable | Default | Description |
 |---|---|---|
-| `PUID` | `1000` | Set the app's user ID to your host user ID (`id -u`) so host tools can manage `./logs`. At startup, the entrypoint assigns this ID to the `geometrikks` user. It sets the owner of `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`, then drops root privileges. If the `app` service specifies a non-root `user:`, the entrypoint skips all ID and ownership changes. That user must own `./logs` and the geoip volume or GeoLite2 downloads fail. UID 1000 owns `/app` in the image. In `full` mode, the app rewrites `/app/.litestar.json` at startup with a temporary file in `/app`. Without write access to `/app`, startup fails with PermissionError. |
-| `PGID` | `1000` | Set the app's group ID to your host group ID (`id -g`). At startup, the entrypoint assigns this ID to the `geometrikks` group. It sets the owner of `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`. If the `app` service specifies a non-root `user:`, the entrypoint skips these changes. See `PUID` for the permissions that user needs. |
+| `PUID` | `1000` | Set the app's user ID to your host user ID (`id -u`) so host tools can manage `./logs`. At startup, the entrypoint assigns this ID to the `geometrikks` user. It sets the owner of `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`, then drops root privileges. With `GEOIP_SOURCE=local` in the container environment, it skips the GeoIP directory. If the `app` service specifies a non-root `user:`, the entrypoint skips all ID and ownership changes. That user needs write access to `./logs` and to the GeoIP volume for automatic downloads. UID 1000 owns `/app` in the image. In `full` mode, the app rewrites `/app/.litestar.json` at startup with a temporary file in `/app`. Without write access to `/app`, startup fails with PermissionError. |
+| `PGID` | `1000` | Set the app's group ID to your host group ID (`id -g`). At startup, the entrypoint assigns this ID to the `geometrikks` group. It sets the owner of `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`. With `GEOIP_SOURCE=local` in the container environment, it skips the GeoIP directory. If the `app` service specifies a non-root `user:`, the entrypoint skips these changes. See `PUID` for the permissions that user needs. |
 | `ACCESS_LOG_DIR` | `/var/log/nginx` | Set this to the host folder that contains your proxy's access logs. Compose mounts the folder read-only at `/var/log/access`. The default `LOGPARSER_LOG_PATHS` points to a file in that folder. |
 | `NGINX_LOG_DIR` | - | Older name for `ACCESS_LOG_DIR`. The compose file uses it only when `ACCESS_LOG_DIR` is unset. |
 | `POSTGRES_USER` | `geouser` | Database user the `timescale_db` service creates. The compose file sets it on that service, so a value in `.env` changes nothing. It must match `DB_USER`. Postgres reads it only when it creates the data volume. |
@@ -223,7 +225,7 @@ For example, the connection pool can run out of connections or a log can rotate 
 | `LOGPARSER_SEND_LOGS` | `true` | Send parsed logs to the database |
 | `LOGPARSER_BATCH_SIZE` | `100` | Max records before forced commit. |
 | `LOGPARSER_COMMIT_INTERVAL` | `5.0` | Maximum seconds between database commits. The parser commits even if the batch has fewer than batch_size records. |
-| `GEOIP_REFRESH_DAYS` | `7` | Re-download the GeoLite2 database when older than this many days |
+| `GEOIP_REFRESH_DAYS` | `7` | Days between GeoIP checks and the startup age limit for managed databases |
 | `LOKI_POLL_INTERVAL` | `5.0` | Seconds between reads of each query. LOGPARSER_POLL_INTERVAL controls how often the parser checks files. |
 | `LOKI_LOOKBACK` | `60.0` | Seconds to look back for lines that reached Loki late. Each poll reads the full window again. Values above 3600 have the same effect as 3600 (one hour). |
 | `MAP_PUBLIC_IP_URL` | `https://api64.ipify.org?format=json` | Endpoint for public IP discovery. Its JSON response must contain an 'ip' field. |

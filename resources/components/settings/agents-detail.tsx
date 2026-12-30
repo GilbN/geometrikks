@@ -2,6 +2,7 @@
  * The pieces of an agent's details, shared by the expanded table row on wide
  * cards and the bottom drawer on narrow ones.
  */
+import { geoipLabel } from "@/lib/geoip"
 import { Fragment, useEffect, useRef, useState } from "react"
 import { AlertTriangle, Check, Copy, Lock, LockOpen } from "lucide-react"
 import { toast } from "sonner"
@@ -328,6 +329,7 @@ export function GeoipFacts({ instance, now }: { instance: InstanceView; now: num
   if (!health) return <NoHealthReport />
   return (
     <Facts>
+      <Fact label="Source">{geoipLabel(health.geoip.provider, health.geoip.source)}</Fact>
       <Fact label="City">
         <LedValue tone={liveTone(health.geoip.available ? "emerald" : "red", instance.checkingIn)}>
           {health.geoip.available

@@ -173,8 +173,14 @@ function GeoDegradedBanner() {
   if (!data || data.geoip.available) return null
   return (
     <div className="bg-amber-500/15 text-amber-600 dark:text-amber-400 text-xs px-4 py-1.5 border-b border-amber-500/30">
-      Geo lookups disabled: no GeoLite2 database. Set MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY in
-      your .env, then run docker compose up -d. (Free key: maxmind.com/en/geolite2/signup){" "}
+      Access log collection needs a City database.{" "}
+      {data.geoip.source === "releases"
+        ? "Check access to the GeoIP feed and GitHub Releases."
+        : data.geoip.source === "direct"
+          ? "Check your MaxMind credentials."
+          : data.geoip.provider === "ip2location"
+            ? "Check the mounted City file."
+            : "Check your City file. For automatic downloads, unset GEOIP_SOURCE and set GEOIP_PROVIDER=ip2location or supply MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY."}{" "}
       <a
         href={GEOLITE2_DOCS_URL}
         target="_blank"

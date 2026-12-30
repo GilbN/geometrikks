@@ -56,4 +56,4 @@ def provide_geoip_locator(
     """
     if not runtime.is_geoip_available(request.app):
         return None
-    return GeoIpLocator(settings.geoip.db_path, settings.geoip.locales)
+    return GeoIpLocator(settings.geoip.db_path, settings.geoip.locales, settings.geoip.provider)

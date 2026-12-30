@@ -1,3 +1,4 @@
+import { geoipLabel } from "@/lib/geoip"
 import { Link } from "@tanstack/react-router"
 import {
   Activity,
@@ -609,6 +610,7 @@ export function StatusOverview() {
         {health?.geoip.dbBuildDate && (
           <p>City database built {relativeTime(health.geoip.dbBuildDate, now)}</p>
         )}
+        {health && !health.geoip.asnAvailable && <p>ASN not loaded</p>}
         {health?.geoip.asnAvailable && health.geoip.asnDbBuildDate && (
           <p>ASN database built {relativeTime(health.geoip.asnDbBuildDate, now)}</p>
         )}
@@ -763,7 +765,9 @@ export function StatusOverview() {
         id: "geoip",
         icon: Globe,
         title: "GeoIP",
-        description: "MaxMind GeoLite2 databases",
+        description: health
+          ? geoipLabel(health.geoip.provider, health.geoip.source)
+          : "GeoIP databases",
         state: geoipState(health),
         sub: health?.geoip.dbBuildDate
           ? `City built ${relativeTime(health.geoip.dbBuildDate, now)}`

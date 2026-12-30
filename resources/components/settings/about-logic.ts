@@ -1,3 +1,4 @@
+import { geoipLabel } from "@/lib/geoip"
 import type {
   AboutResponse,
   AbuseIpdbBlacklistAboutView,
@@ -18,6 +19,7 @@ export interface SectionSummary {
 export function geoipFreshness(
   available: boolean,
   ageDays: number | null | undefined,
+  provider?: string,
 ): {
   tone: LedTone
   label: string
@@ -25,7 +27,8 @@ export function geoipFreshness(
   if (!available) return { tone: "red", label: "not available" }
   if (ageDays === null || ageDays === undefined) return { tone: "emerald", label: "available" }
   if (ageDays > 30) return { tone: "red", label: `stale (${ageDays} days old)` }
-  if (ageDays > 14) return { tone: "amber", label: `aging (${ageDays} days old)` }
+  if (provider !== "ip2location" && ageDays > 14)
+    return { tone: "amber", label: `aging (${ageDays} days old)` }
   return { tone: "emerald", label: `fresh (${ageDays} days old)` }
 }
 
@@ -110,12 +113,14 @@ export function dropListsStatus(dropLists: DropListsAboutView): { tone: LedTone;
   }
 }
 
-export function geoipSummary(about: Pick<AboutResponse, "geoip" | "geoipAsn">): SectionSummary {
+export function geoipSummary(
+  about: Pick<AboutResponse, "geoip" | "geoipAsn" | "geoipProvider">,
+): SectionSummary {
   const { geoip, geoipAsn } = about
   return {
     tone: worstTone([
-      geoipFreshness(geoip.available, geoip.ageDays).tone,
-      geoipFreshness(geoipAsn.available, geoipAsn.ageDays).tone,
+      geoipFreshness(geoip.available, geoip.ageDays, about.geoipProvider).tone,
+      geoipFreshness(geoipAsn.available, geoipAsn.ageDays, about.geoipProvider).tone,
     ]),
     text: `${geoipPart("City", geoip)}, ${geoipPart("ASN", geoipAsn)}`,
   }
@@ -171,7 +176,7 @@ export function startsOpen(summary: SectionSummary): boolean {
   return summary.tone === "red" || summary.tone === "amber"
 }
 
-/** A GeoLite2 build date in the reader's date format, read in UTC like the copied text. */
+/** A GeoIP build date in the reader's date format, read in UTC like the copied text. */
 export function buildDateLabel(buildDate: string | null | undefined, locale?: string): string {
   if (!buildDate) return "unknown"
   const date = new Date(buildDate)
@@ -204,6 +209,6 @@ export function aboutDetailsText(about: AboutResponse): string {
     `PostgreSQL ${database.postgresVersion ?? "unreachable"}`,
     `TimescaleDB ${database.timescaledbVersion ?? "unavailable"}, PostGIS ${database.postgisVersion ?? "unavailable"}`,
     migration,
-    `GeoLite2 City ${buildDay(about.geoip)}, ASN ${buildDay(about.geoipAsn)}`,
+    `${geoipLabel(about.geoipProvider, about.geoipSource)} · City ${buildDay(about.geoip)}, ASN ${buildDay(about.geoipAsn)}`,
   ].join("\n")
 }

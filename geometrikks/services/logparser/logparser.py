@@ -9,6 +9,8 @@ from geoip2.models import ASN, City
 
 from geometrikks.domain.analytics.cdn_asns import cdn_edge_ranges, cdn_provider
 from geometrikks.domain.muted_ips.networks import collapse_mapped, with_mapped_twins
+from geometrikks.lib.geoip import Provider, geo_text, valid_point
+from geometrikks.lib.geoip import country_code as valid_country_code
 from geometrikks.lib.validation import unwrap_mapped_ip
 from geometrikks.server.logging import get_logger
 
@@ -98,7 +100,7 @@ def read_asn(reader: Reader, ip: str) -> ASN:
     asn_data = reader.asn(ip)
     number = asn_data.autonomous_system_number
     organization = asn_data.autonomous_system_organization
-    if type(number) is not int or not 0 <= number <= MAX_ASN:
+    if type(number) is not int or not 0 < number <= MAX_ASN:
         raise ValueError(f"ASN record has an invalid number: {number!r}")
     if organization is not None and (not isinstance(organization, str) or "\x00" in organization):
         raise ValueError(f"ASN record has an invalid organization: {organization!r}")
@@ -126,7 +128,7 @@ def make_cached_asn_lookup(reader: Reader, maxsize: int = 1024) -> Callable[[str
 def _asn_organization(asn_data: ASN | None) -> str | None:
     """The organization, clipped to its column: one wide value fails the whole ingestion batch."""
     organization = asn_data.autonomous_system_organization if asn_data else None
-    return organization[:ASN_ORGANIZATION_WIDTH] if organization else None
+    return geo_text(organization, ASN_ORGANIZATION_WIDTH)
 
 
 def make_cached_ignore_check(ignore_ips: list[str]) -> Callable[[str], bool]:
@@ -169,6 +171,7 @@ class LogParser:
         log_format: str = "auto",
         peer_window: PeerWindow | None = None,
         formats: Mapping[str, LogLineFormat] = FORMATS,
+        provider: Provider = "maxmind",
     ) -> None:
         """I'm here to parse ass and kick logs, and I'm all out of logs...
 
@@ -186,6 +189,7 @@ class LogParser:
                 ``log_format`` and sniffing draw from. Defaults to the live
                 ``formats.FORMATS``; import-logs passes ``IMPORT_FORMATS``.
         """
+        self.provider = provider
         self.source_label: str = source_label
         self.send_logs: bool = send_logs
         self.ignore_ips: list[str] = ignore_ips or []
@@ -450,14 +454,15 @@ class LogParser:
             logger.debug("No GeoIP data found for IP %s", ip)
             return None
 
-        if not ip_data.location.latitude or not ip_data.location.longitude:
+        if (ip_data.location.latitude is None or ip_data.location.longitude is None
+            or not valid_point(ip_data.location.latitude, ip_data.location.longitude, self.provider)):
             logger.debug("GeoIP lat/long missing for %s. Database possibly outdated", ip)
             return None
 
         # GeoLocation.country_code/country_name are NOT NULL; skip records the
         # database cannot store (e.g. anonymous/satellite ranges without country).
-        country_code = ip_data.country.iso_code
-        country_name = ip_data.country.name
+        country_code = valid_country_code(ip_data.country.iso_code)
+        country_name = geo_text(ip_data.country.name, 100)
         if not country_code or not country_name:
             logger.debug("GeoIP country missing for %s. Skipping geo record", ip)
             return None
@@ -480,11 +485,11 @@ class LogParser:
             geohash=encode(ip_data.location.latitude, ip_data.location.longitude),
             country_code=country_code,
             country_name=country_name,
-            state=ip_data.subdivisions.most_specific.name,
-            state_code=ip_data.subdivisions.most_specific.iso_code,
-            city=ip_data.city.name,
-            postal_code=ip_data.postal.code,
-            timezone=ip_data.location.time_zone,
+            state=geo_text(ip_data.subdivisions.most_specific.name, 100),
+            state_code=geo_text(ip_data.subdivisions.most_specific.iso_code, 10),
+            city=geo_text(ip_data.city.name, 100),
+            postal_code=geo_text(ip_data.postal.code, 20),
+            timezone=geo_text(ip_data.location.time_zone, 50),
             timestamp=ts,
             autonomous_system_number=(
                 asn_data.autonomous_system_number if asn_data else None
@@ -529,9 +534,9 @@ class LogParser:
             request_time=norm.request_time,
             upstream_response_time=norm.upstream_response_time,
             host=norm.host,
-            country_code=ip_data.country.iso_code,
-            country_name=ip_data.country.name,
-            city=ip_data.city.name,
+            country_code=valid_country_code(ip_data.country.iso_code),
+            country_name=geo_text(ip_data.country.name, 100),
+            city=geo_text(ip_data.city.name, 100),
             autonomous_system_number=(
                 asn_data.autonomous_system_number if asn_data else None
             ),

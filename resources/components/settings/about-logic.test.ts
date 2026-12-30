@@ -380,7 +380,7 @@ describe("aboutDetailsText", () => {
         "PostgreSQL 18.6 (Ubuntu 18.6-1.pgdg22.04+2)",
         "TimescaleDB 2.30.2, PostGIS 3.6.4",
         "Migration a41d7e6c2b95 (at head)",
-        "GeoLite2 City 2026-10-23, ASN 2026-10-24",
+        "MaxMind · Unknown source · City 2026-10-23, ASN 2026-10-24",
       ].join("\n"),
     )
   })
@@ -413,7 +413,7 @@ describe("aboutDetailsText", () => {
       "PostgreSQL unreachable",
       "TimescaleDB unavailable, PostGIS unavailable",
       "Migration unavailable",
-      "GeoLite2 City missing, ASN missing",
+      "MaxMind · Unknown source · City missing, ASN missing",
     ])
   })
 

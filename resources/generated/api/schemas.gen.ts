@@ -96,7 +96,7 @@ export const AboutLinksViewSchema = {
 
 export const AboutResponseSchema = {
   description:
-    "Version, runtime and database details for the About page.\n\n`geoip` describes the GeoLite2 City database and `geoipAsn` the ASN database. `dropLists` is null\nwith DROP_ENABLED=false, and `abuseipdbBlacklist` with ABUSEIPDB_BLACKLIST_ENABLED=false.\nWhen the database cannot answer, `abuseipdbBlacklist` is null, and so is `dropLists` until this process has\nloaded it once.",
+    "Version, runtime and database details for the About page.\n\n`geoip` describes the GeoIP City database and `geoipAsn` the ASN database. `dropLists` is null\nwith DROP_ENABLED=false, and `abuseipdbBlacklist` with ABUSEIPDB_BLACKLIST_ENABLED=false.\nWhen the database cannot answer, `abuseipdbBlacklist` is null, and so is `dropLists` until this process has\nloaded it once.",
   properties: {
     abuseipdbBlacklist: {
       oneOf: [
@@ -145,6 +145,24 @@ export const AboutResponseSchema = {
     },
     geoipAsn: {
       $ref: "#/components/schemas/GeoIPInfoView",
+    },
+    geoipProvider: {
+      default: "maxmind",
+      description: "Provider of both GeoIP databases.",
+      enum: ["maxmind", "ip2location"],
+      type: "string",
+    },
+    geoipSource: {
+      description: "How this instance obtains GeoIP databases.",
+      oneOf: [
+        {
+          enum: ["direct", "local", "releases"],
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
     links: {
       $ref: "#/components/schemas/AboutLinksView",
@@ -1756,7 +1774,7 @@ export const AsnFacetSchema = {
     },
     organization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",
@@ -1786,7 +1804,7 @@ export const AsnMatchSchema = {
     },
     organization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",
@@ -3801,7 +3819,8 @@ export const ErrorLogLineSchema = {
     "One proxy error log line with the request and context fields the proxy wrote.",
   properties: {
     autonomousSystemNumber: {
-      description: "The client's autonomous system number from GeoLite2 ASN.",
+      description:
+        "The client's autonomous system number from the ASN database.",
       oneOf: [
         {
           type: "integer",
@@ -3812,7 +3831,7 @@ export const ErrorLogLineSchema = {
       ],
     },
     autonomousSystemOrganization: {
-      description: "The client's network name from GeoLite2 ASN.",
+      description: "The client's network name from the ASN database.",
       oneOf: [
         {
           type: "string",
@@ -4683,7 +4702,7 @@ export const GeoAsnFacetSchema = {
     },
     organization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",
@@ -4816,16 +4835,16 @@ export const GeoEventsTimeSeriesResponseSchema = {
 } as const;
 
 export const GeoIPHealthSchema = {
-  description: "The GeoLite2 databases.",
+  description: "The GeoIP databases.",
   properties: {
     asnAvailable: {
       default: false,
-      description: "Whether a usable GeoLite2 ASN database is loaded.",
+      description: "Whether a usable GeoIP ASN database is loaded.",
       type: "boolean",
     },
     asnDbBuildDate: {
       description:
-        "When MaxMind built the ASN database file, as ISO 8601. Null without a file.",
+        "When the provider built the ASN database file, as ISO 8601. Null without a file.",
       oneOf: [
         {
           type: "string",
@@ -4836,14 +4855,32 @@ export const GeoIPHealthSchema = {
       ],
     },
     available: {
-      description: "Whether a usable GeoLite2 City database is loaded.",
+      description: "Whether a usable GeoIP City database is loaded.",
       type: "boolean",
     },
     dbBuildDate: {
       description:
-        "When MaxMind built the City database file, as ISO 8601. Null without a file.",
+        "When the provider built the City database file, as ISO 8601. Null without a file.",
       oneOf: [
         {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    provider: {
+      default: "maxmind",
+      description: "Selected GeoIP provider.",
+      enum: ["maxmind", "ip2location"],
+      type: "string",
+    },
+    source: {
+      description: "GeoIP source. Older agents may omit this.",
+      oneOf: [
+        {
+          enum: ["direct", "local", "releases"],
           type: "string",
         },
         {
@@ -4858,7 +4895,7 @@ export const GeoIPHealthSchema = {
 } as const;
 
 export const GeoIPInfoViewSchema = {
-  description: "A GeoLite2 database file.",
+  description: "A GeoIP database file.",
   properties: {
     ageDays: {
       description: "Whole days since `buildDate`.",
@@ -4872,11 +4909,12 @@ export const GeoIPInfoViewSchema = {
       ],
     },
     available: {
-      description: "Whether the file exists and opens as a MaxMind database.",
+      description:
+        "Whether the file exists and opens as the expected database type.",
       type: "boolean",
     },
     buildDate: {
-      description: "When MaxMind built the file, from its metadata.",
+      description: "When the provider built the file, from its metadata.",
       oneOf: [
         {
           format: "date-time",
@@ -5105,7 +5143,7 @@ export const GeoLogEntrySchema = {
   properties: {
     asOrganization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",
@@ -6758,7 +6796,7 @@ export const IpProfileResponseSchema = {
     },
     asnOrganization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",
@@ -10946,7 +10984,7 @@ export const TopAsnDTOSchema = {
     },
     organization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",
@@ -11193,7 +11231,7 @@ export const TopGeoAsnSchema = {
     },
     organization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",
@@ -11323,7 +11361,7 @@ export const TopGeoIpSchema = {
   properties: {
     asOrganization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",
@@ -11404,7 +11442,7 @@ export const TopIPDTOSchema = {
   properties: {
     asOrganization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",
@@ -11480,7 +11518,7 @@ export const TopIpDTOSchema = {
   properties: {
     asOrganization: {
       description:
-        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+        "The network's name from the ASN database. Null when it has none.",
       oneOf: [
         {
           type: "string",

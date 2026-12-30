@@ -14,6 +14,9 @@ ACCESS_LOG_COLUMN_WIDTHS: dict[str, int] = {
     "method": 32,
     "http_version": 10,
     "host": 255,
+    "city": 100,
+    "country_code": 2,
+    "country_name": 100,
 }
 # access_log_debug.parse_error width. A reason can quote the offending value.
 PARSE_ERROR_WIDTH = 255

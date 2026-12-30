@@ -97,7 +97,7 @@ API clients can request the same counts and IPs from `GET /api/v1/analytics/flag
 
 **All metrics**
 
-Open **All metrics** for traffic totals, HTTP status codes, timing, bandwidth and network statistics. Expand **Requests** to compare geo event and request trends. If the GeoLite2 City record lacks coordinates, the request can appear in Access Logs without a geo event.
+Open **All metrics** for traffic totals, HTTP status codes, timing, bandwidth and network statistics. Expand **Requests** to compare geo event and request trends. If the GeoIP City record lacks coordinates, the request can appear in Access Logs without a geo event.
 
 Use **Card charts** to show or hide trends in both views. In **Buckets**, select **Auto**, **Hourly** or **Daily** for all pages with charts. Auto uses hours for ranges up to seven days, including the extra hour when daylight saving time ends. Longer ranges use days. On a phone, tap **Charts** to open these controls in the time range drawer.
 
@@ -468,7 +468,7 @@ Use keys for scripts, monitors and dashboards. Browser logins do not use them. C
 
 ### Scheduler
 
-Check recent runs and the next scheduled run for each background job. These jobs refresh the GeoLite2 databases, server location, DROP lists and AbuseIPDB blacklist.
+Check recent runs and the next scheduled run for each background job. These jobs refresh the GeoIP databases, server location, DROP lists and AbuseIPDB blacklist.
 
 Select **Run now** to start a job immediately and reset its schedule. For example, an hourly job runs again in one hour.
 

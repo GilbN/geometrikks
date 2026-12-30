@@ -117,9 +117,15 @@ def _open_import_readers(geoip: GeoIPSettings) -> tuple[Reader, Reader | None]:
         geoip.db_path,
         CITY_DATABASE_TYPE,
         geoip.locales,
+        provider=geoip.provider,
         wrong_type_event="geoip_city_database_wrong_type",
     )
     if reader is None:
+        if geoip.provider != "maxmind" or geoip.source is not None:
+            raise click.ClickException(
+                f"No usable {geoip.definition.label} City database at {geoip.db_path}. "
+                f"Check GEOIP_DB_PATH and the {geoip.effective_source} source."
+            )
         if stat_fingerprint(geoip.db_path) is not None:
             raise click.ClickException(
                 f"No usable GeoLite2 City database at {geoip.db_path}. "
@@ -128,16 +134,16 @@ def _open_import_readers(geoip: GeoIPSettings) -> tuple[Reader, Reader | None]:
             )
         raise click.ClickException(
             f"No usable GeoLite2 City database at {geoip.db_path}, cannot import. "
-            "Configure GEOIP_ACCOUNT_ID/GEOIP_LICENSE_KEY and start the app once "
+            "Configure MAXMINDDB_USER_ID/MAXMINDDB_LICENSE_KEY and start the app once "
             "to auto-download, or provide the mmdb manually."
         )
 
     try:
-        asn_reader = open_asn_reader(geoip.asn_db_path, wrong_type_event="geoip_asn_database_wrong_type")
+        asn_reader = open_asn_reader(geoip.asn_db_path, provider=geoip.provider, wrong_type_event="geoip_asn_database_wrong_type")
         if asn_reader is None:
             click.echo(
-                f"No usable GeoLite2 ASN database at {geoip.asn_db_path}; "
-                "importing without ASN enrichment."
+                f"No usable {geoip.definition.label} ASN database at {geoip.asn_db_path}. "
+                "Importing without ASN enrichment."
             )
     except BaseException:
         reader.close()
@@ -198,6 +204,7 @@ async def _run_import(
             parser = LogParser(
                 source_label=str(path),
                 send_logs=settings.logparser.send_logs,
+                provider=settings.geoip.provider,
                 ignore_ips=settings.logparser.ignore_ips,
                 log_format=log_format,
                 formats=IMPORT_FORMATS,
@@ -612,6 +619,7 @@ async def _run_loki_import(
             parser = LogParser(
                 source_label=f"loki:{query}",
                 send_logs=settings.logparser.send_logs,
+                provider=settings.geoip.provider,
                 ignore_ips=settings.logparser.ignore_ips,
                 log_format=fmt,
                 formats=IMPORT_FORMATS,
@@ -997,8 +1005,13 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
 
     logger = get_logger(__name__)
     settings = get_settings()
-    reader = open_asn_reader(settings.geoip.asn_db_path, wrong_type_event="geoip_asn_database_wrong_type")
+    reader = open_asn_reader(settings.geoip.asn_db_path, provider=settings.geoip.provider, wrong_type_event="geoip_asn_database_wrong_type")
     if reader is None:
+        if settings.geoip.provider != "maxmind" or settings.geoip.source is not None:
+            raise click.ClickException(
+                f"No usable {settings.geoip.definition.label} ASN database at {settings.geoip.asn_db_path}. "
+                f"Check GEOIP_ASN_DB_PATH and the {settings.geoip.effective_source} source."
+            )
         if stat_fingerprint(settings.geoip.asn_db_path) is not None:
             raise click.ClickException(
                 f"No usable GeoLite2 ASN database at {settings.geoip.asn_db_path}. "
@@ -1052,6 +1065,7 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
 
         from geoip2.errors import AddressNotFoundError
 
+        from geometrikks.lib.geoip import geo_text
         from geometrikks.services.logparser.logparser import read_asn
         from geometrikks.services.logparser.schemas import ASN_ORGANIZATION_WIDTH
 
@@ -1103,7 +1117,7 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
                         mapping.append({
                             "ip": ip,
                             "asn": asn.autonomous_system_number,
-                            "org": org[:ASN_ORGANIZATION_WIDTH] if org else None,
+                            "org": geo_text(org, ASN_ORGANIZATION_WIDTH),
                         })
                     stats["resolved"] += len(mapping)
                     click.echo(f"  resolved {stats['resolved']:,} IPs ...")
