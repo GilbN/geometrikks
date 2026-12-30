@@ -1,5 +1,7 @@
+import logging
 import os
 from copy import deepcopy
+from logging.handlers import QueueHandler
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -16,7 +18,8 @@ os.environ["GEOMETRIKKS_ENV_FILE"] = ""
 # The app's entire configuration namespace is scrubbed from the inherited
 # environment for the same reason: a developer shell exporting perfectly
 # valid values (SCHEDULER_ENABLED=false, CROWDSEC_MACHINE_ID=..., MAP_HOME_*)
-# must not change test results. Tests can override the defaults with monkeypatch.setenv.
+# must not change test results. pytest_configure sets LOG_DIR before collection.
+# baseline_settings_env sets the other defaults before the tests run.
 _SETTINGS_ENV_PREFIXES = (
     "APP_", "API_", "DB_", "GEOIP_", "LOG_", "LOGPARSER_", "LOKI_", "ANALYTICS_",
     "SCHEDULER_", "MAP_", "CROWDSEC_", "OIDC_", "VITE_", "MAXMINDDB_", "DROP_",
@@ -33,6 +36,25 @@ def pytest_configure(config: pytest.Config) -> None:
     env = pytest.MonkeyPatch()
     config.add_cleanup(env.undo)
     env.setenv("LOG_DIR", log_dir.name)
+
+    def close_test_logs() -> None:
+        # Litestar stops its listener at process exit, after pytest removes the directory.
+        files = [
+            handler for name in ("main_file", "login_file")
+            if isinstance(handler := logging.getHandlerByName(name), logging.FileHandler)
+            and Path(handler.baseFilename).parent == Path(log_dir.name)
+        ]
+        if not files:
+            return
+        queue = logging.getHandlerByName("queue_listener")
+        if isinstance(queue, QueueHandler) and queue.listener is not None:
+            logging.getLogger().removeHandler(queue)
+            logging.getLogger("litestar").removeHandler(queue)
+            queue.listener.stop()
+        for handler in files:
+            handler.close()
+
+    config.add_cleanup(close_test_logs)
 
 
 @pytest.fixture
