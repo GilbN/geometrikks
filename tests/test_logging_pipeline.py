@@ -22,7 +22,7 @@ from litestar.exceptions import (
 )
 from litestar.testing import TestClient
 
-from geometrikks.config.settings import get_settings
+from geometrikks.config.settings import LogSettings, get_settings
 from geometrikks.server.logging import (
     LOG_QUEUE_MAXSIZE,
     LOGIN_LOGGER_NAME,
@@ -629,7 +629,24 @@ class TestLogDirWritabilityFallback:
             if isinstance(handler, QueueHandler) and handler.listener is not None:
                 handler.listener.stop()
 
+
 class TestAppWiring:
+    log_dir_at_collection = LogSettings().dir
+
+    def test_pytest_isolates_app_and_login_logs(self, monkeypatch, pytestconfig):
+        from geometrikks.server.core import create_app
+
+        monkeypatch.setenv("APP_AUTH_DISABLED", "true")
+        log_dir = get_settings().log.dir
+        assert log_dir == self.log_dir_at_collection
+        assert log_dir.is_absolute()
+        assert log_dir.resolve() != (pytestconfig.rootpath / "logs").resolve()
+
+        create_app()
+        get_logger(LOGIN_LOGGER_NAME).warning("login_failed", user="pytest-log-check", ip="203.0.113.7")
+        assert _wait_for(lambda: "pytest-log-check" in (log_dir / "login.log").read_text(encoding="utf-8"))
+        assert "pytest-log-check" in (log_dir / "geometrikks.log").read_text(encoding="utf-8")
+
     def test_create_app_configures_structlog_pipeline(self, tmp_path, monkeypatch):
         monkeypatch.setenv("LOG_DIR", str(tmp_path / "applogs"))
         monkeypatch.setenv("APP_AUTH_DISABLED", "true")
