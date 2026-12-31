@@ -7,7 +7,9 @@ description: Upgrade GeoMetrikks and its database extensions, update renamed set
 
 Before you skip several releases, check the [changelog](../reference/changelog.mdx). Entries marked **Breaking** tell you what to change.
 
-If you set `GEOIP_DB_PATH` or `GEOIP_ASN_DB_PATH`, [check the paths](#custom-geoip-paths) before you upgrade.
+By default, each instance now downloads MaxMind GeoLite2 from the [GeoIP feed and GitHub Releases](./geolite2.mdx#github-releases). Downloading or using GeoLite2 means you accept the [MaxMind GeoLite EULA](https://www.maxmind.com/en/geolite/eula).
+
+If you manage GeoIP files yourself, [disable automatic downloads](#automatic-geoip-downloads) before you upgrade. If you set `GEOIP_DB_PATH` or `GEOIP_ASN_DB_PATH`, [check the paths](#custom-geoip-paths) before you upgrade.
 
 With the default `latest` tag, each pull can install a new release. To control when you upgrade, set the `image:` tag to a specific version such as `0.29.1`. Change the tag when you are ready to upgrade. The [Quickstart](./quickstart.mdx#docker-image-tags) lists the available tags.
 
@@ -77,6 +79,12 @@ If the full instance and agents share a database, upgrade all instances to the s
 
 During a rolling upgrade, an older agent can encounter an unknown schema revision. The agent logs a warning and continues. If you leave the old agent running, every insert can fail. The [server rename](#hostname-became-server) is one example. See [Multiple sources](../sources/multiple-sources.mdx) for agent setup.
 
+## Automatic GeoIP downloads
+
+If you manage the files yourself, set `GEOIP_SOURCE=local` on the head and each affected agent **before you upgrade**. A directory mount alone does not disable downloads. Without the release notices, even a fresh database triggers a check. GeoMetrikks can replace older files on a writable mount. Updates fail on a read-only mount or if the database is a symlink. If your copy is newer, GeoMetrikks keeps it and reports an error until the feed catches up.
+
+An explicit source takes precedence. With no source set, both MaxMind credentials still select direct downloads. Otherwise, if you set either MaxMind database path, GeoMetrikks continues to use local files.
+
 ## Custom GeoIP paths
 
 GeoMetrikks cannot start if City and ASN point to the same file. Give each database a separate path.
@@ -93,9 +101,9 @@ See [local GeoIP files](./geolite2.mdx#databases-you-download-yourself) for the 
 
 ASN lookups have been on by default since 0.10.0. Remove `GEOIP_ASN_ENABLED` from `.env` or your Compose file. While it is set, the head and each agent ignore its value and log `removed_env_var_ignored` with the variable name at each start. **Settings > Status** does not show this warning. Older agents still honor `GEOIP_ASN_ENABLED=false` until you upgrade them.
 
-With MaxMind credentials, the head and each agent download GeoLite2 ASN at the next start unless they have a current copy. The file takes about 9 MB on disk and [refreshes with City](./geolite2.mdx#refresh). Startup waits for the download. A stalled connection can delay startup until the 120-second client timeout. GeoMetrikks skips lines your proxy logs during the wait.
+With [automatic MaxMind downloads](./geolite2.mdx#maxmind-geolite2), the head and each agent download GeoLite2 ASN at the next start unless they have a current copy. The file takes about 9 MB on disk and [refreshes with City](./geolite2.mdx#refresh). Startup waits for the download. A stalled connection can delay startup until the 120-second client timeout. GeoMetrikks skips lines your proxy logs during the wait.
 
-Without credentials, GeoMetrikks still reads the local file at `GEOIP_ASN_DB_PATH`. If only City is loaded, GeoMetrikks records requests without network details. On instances that read logs, **Settings > Status** and `/health` warn that no ASN database is loaded. To clear the warning, [supply the ASN file](./geolite2.mdx#databases-you-download-yourself).
+With local files, GeoMetrikks reads the ASN database at `GEOIP_ASN_DB_PATH`. If only City is loaded, GeoMetrikks records requests without network details. On instances that read logs, **Settings > Status** and `/health` warn that no ASN database is loaded. To clear the warning, [supply the ASN file](./geolite2.mdx#databases-you-download-yourself).
 
 To fill missing ASN data in older access logs and geo events, run [`litestar backfill-asn --table all`](../operate/cli/backfills.mdx#backfill-asn). The command leaves error logs unchanged.
 

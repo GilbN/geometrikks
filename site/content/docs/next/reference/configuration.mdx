@@ -68,12 +68,12 @@ Most installs set these. The compose file sets `DB_HOST` for you.
 
 | Variable | Default | Description |
 |---|---|---|
-| `GEOIP_PROVIDER` | `maxmind` | Provider for both City and ASN. Set ip2location for public downloads without credentials. |
-| `GEOIP_SOURCE` | - | Use local for files you manage. IP2Location defaults to releases. MaxMind defaults to direct with both credentials and local otherwise. Explicit direct requires MaxMind credentials. |
+| `GEOIP_PROVIDER` | `maxmind` | Choose maxmind or ip2location for both City and ASN. |
+| `GEOIP_SOURCE` | - | Both providers default to releases (GitHub Releases). Use local to disable downloads. With no source set, MaxMind uses direct if you supply both credentials. Otherwise, setting either MaxMind database path selects local. Releases require the default paths. Downloading or using GeoLite2 means you accept the MaxMind GeoLite EULA. |
 | `GEOIP_DB_PATH` | `data/geoip/GeoLite2-City.mmdb` | City database path. IP2Location defaults to data/geoip/IP2LOCATION-LITE-DB11.MMDB. |
 | `GEOIP_LOCALES` | `["en"]` | List of GeoIP locales to use |
-| `MAXMINDDB_USER_ID` | - | MaxMind account ID for GeoLite2 auto-download |
-| `MAXMINDDB_LICENSE_KEY` | - | MaxMind license key for GeoLite2 auto-download |
+| `MAXMINDDB_USER_ID` | - | MaxMind account ID for direct GeoLite2 downloads |
+| `MAXMINDDB_LICENSE_KEY` | - | MaxMind license key for direct GeoLite2 downloads |
 | `GEOIP_ASN_DB_PATH` | `data/geoip/GeoLite2-ASN.mmdb` | ASN database path. IP2Location defaults to data/geoip/IP2LOCATION-LITE-ASN.MMDB. If no usable ASN database is loaded, GeoMetrikks records requests without ASN data. |
 
 ## Container and compose variables

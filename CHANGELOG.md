@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** GeoMetrikks now downloads [MaxMind GeoLite2](https://geometrikks.dev/docs/get-started/upgrading/#automatic-geoip-downloads) from GitHub Releases by default, which can replace files you manage.
 - **Breaking:** GeoMetrikks cannot start if [custom GeoIP paths](https://geometrikks.dev/docs/get-started/upgrading/#custom-geoip-paths) point to one file or use another provider's filenames.
 - **Breaking:** `GEOIP_ASN_ENABLED=false` no longer disables [GeoLite2 ASN downloads and lookups](https://geometrikks.dev/docs/get-started/upgrading#if-you-disabled-asn-lookups), and `GET /api/v1/system/about` no longer returns `geoipAsnEnabled`.
 

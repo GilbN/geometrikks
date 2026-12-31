@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 
 import msgspec
 
+from geometrikks.lib.geoip import GEOIP_DOCS_URL
 from geometrikks.server.logging import get_logger
 
 if TYPE_CHECKING:
@@ -128,10 +129,11 @@ CITY_DATABASE_MISSING = Advisory(
     detail=(
         "You can still use the app. If you configured MaxMind credentials and enabled scheduled jobs, "
         "Refresh GeoIP databases (MaxMind) retries the download. Otherwise, replace the City file "
-        "or configure credentials and restart the app. For downloads without a MaxMind account, "
-        "set GEOIP_PROVIDER=ip2location and remove any source or path overrides."
+        "or configure credentials and restart the app. For GitHub downloads, remove both database path "
+        "settings, set GEOIP_SOURCE=releases and restart the app."
     ),
     remedy="MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY",
+    docs_url=GEOIP_DOCS_URL,
 )
 
 INGESTION_STOPPED = Advisory(

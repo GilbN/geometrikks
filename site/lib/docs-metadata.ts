@@ -105,9 +105,9 @@ export const docsMetadata = new Map<string, DocsMetadata>([
   [
     "get-started/geolite2",
     {
-      title: "Set up MaxMind GeoLite2 and CARTO keys",
+      title: "Set up GeoIP and a CARTO key",
       description:
-        "Set up MaxMind credentials for IP geolocation and a CARTO key for map tiles. Learn how GeoMetrikks downloads and updates the GeoLite2 databases.",
+        "Choose how to download and update the GeoIP databases. Set up a CARTO key for map tiles.",
     },
   ],
   [

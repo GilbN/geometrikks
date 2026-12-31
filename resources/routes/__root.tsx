@@ -178,9 +178,7 @@ function GeoDegradedBanner() {
         ? "Check access to the GeoIP feed and GitHub Releases."
         : data.geoip.source === "direct"
           ? "Check your MaxMind credentials."
-          : data.geoip.provider === "ip2location"
-            ? "Check the mounted City file."
-            : "Check your City file. For automatic downloads, unset GEOIP_SOURCE and set GEOIP_PROVIDER=ip2location or supply MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY."}{" "}
+          : "Check your City file or see how to download one without an account."}{" "}
       <a
         href={GEOLITE2_DOCS_URL}
         target="_blank"

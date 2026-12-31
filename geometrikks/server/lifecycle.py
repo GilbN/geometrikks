@@ -220,10 +220,17 @@ async def geoip_lifespan(app: Litestar) -> AsyncGenerator[None]:
 
     Runs before the DB gate: geo enrichment does not need the database, and
     /health must report geoip state accurately even in DB-degraded mode.
-    Missing credentials or database degrade the feature, never startup.
+    A missing database must not prevent startup.
     """
     settings = _resolve_settings(app)
-    result = await refresh_geoip_databases(settings.geoip)
+    geoip = settings.geoip
+    if geoip.provider == "maxmind" and geoip.source is None and bool(geoip.account_id) != bool(geoip.license_key):
+        logger.warning(
+            "maxmind_credentials_incomplete",
+            missing="MAXMINDDB_LICENSE_KEY" if geoip.account_id else "MAXMINDDB_USER_ID",
+            source=geoip.effective_source,
+        )
+    result = await refresh_geoip_databases(geoip)
     geoip_available = result.city_available
     app.state.geoip_available = geoip_available
     app.state.asn_available = result.asn_available
