@@ -20,7 +20,8 @@ def make_app() -> Litestar:
     return app
 
 
-def test_settings_response_is_whitelisted():
+def test_settings_response_is_whitelisted(monkeypatch):
+    monkeypatch.setenv("MAP_CARTO_API_KEY", "ignored")
     with TestClient(app=make_app()) as client:
         response = client.get("/api/v1/settings")
 
@@ -36,7 +37,6 @@ def test_settings_response_is_whitelisted():
         "serverLatitude": 40.7128,
         "serverLongitude": -74.006,
         "serverLocationSource": "external_ip",
-        "cartoApiKey": None,
         "esriApiKey": None,
         "defaultView": None,
     }
@@ -63,7 +63,6 @@ def test_settings_reports_container_build_metadata(monkeypatch):
 @pytest.mark.parametrize(
     ("setting", "value", "field", "expected"),
     [
-        ("MAP_CARTO_API_KEY", "carto-public-key", "cartoApiKey", "carto-public-key"),
         ("MAP_ESRI_API_KEY", "esri-public-key", "esriApiKey", "esri-public-key"),
         (
             "MAP_DEFAULT_VIEW", "71.129982,27.653369,15", "defaultView",
@@ -71,8 +70,7 @@ def test_settings_reports_container_build_metadata(monkeypatch):
         ),
     ],
 )
-def test_settings_exposes_map_keys_and_default_view(monkeypatch, setting, value, field, expected):
-    """MapLibre sends each provider's public key in tile requests."""
+def test_settings_exposes_esri_key_and_default_view(monkeypatch, setting, value, field, expected):
     monkeypatch.setenv(setting, value)
 
     with TestClient(app=make_app()) as client:

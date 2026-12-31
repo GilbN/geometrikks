@@ -66,11 +66,11 @@ export async function mockMapLocations(page: Page, live = false) {
 }
 
 export async function blankMapStyle(page: Page, { glyphs = false } = {}) {
-  await page.route("**/gl/*/style.json*", (route) =>
+  await page.route("**/static/basemaps/*.json*", (route) =>
     route.fulfill({
       json: {
         version: 8,
-        glyphs: glyphs ? "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf" : undefined,
+        glyphs: glyphs ? "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf" : undefined,
         sources: {},
         layers: [
           { id: "background", type: "background", paint: { "background-color": "#111827" } },

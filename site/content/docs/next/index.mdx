@@ -68,13 +68,13 @@ The server contacts these services only if you configure them.
 
 Your browser also makes requests directly.
 
-- It downloads CARTO tiles from `basemaps.cartocdn.com`. Each request includes `MAP_CARTO_API_KEY`.
+- It downloads map tiles, fonts and icons from `tiles.openfreemap.org`.
 - If you enable **Satellite**, it downloads Esri imagery from `ibasemaps-api.arcgis.com` with `MAP_ESRI_API_KEY`.
 - When you import a [host icon](./features/app-tour.mdx#host-icons) from a URL, it downloads the image once from that site.
 
 ## Where to go next
 
-- **Install or upgrade.** Follow the [Quickstart](./get-started/quickstart.mdx) and choose a [GeoIP provider and get a CARTO key](./get-started/geolite2.mdx). For an existing installation, check [Upgrading](./get-started/upgrading.mdx) for one-time tasks.
+- **Install or upgrade.** Follow the [Quickstart](./get-started/quickstart.mdx) and choose a [GeoIP provider](./get-started/geolite2.mdx). For an existing installation, check [Upgrading](./get-started/upgrading.mdx) for one-time tasks.
 - **Configure log sources.** See the [proxy guides](./sources/nginx.mdx) or [Grafana Loki](./sources/loki.mdx). Use [Multiple sources](./sources/multiple-sources.mdx) to share one database. If you use a CDN or tunnel, check [Real client IP behind a proxy](./sources/proxy-setup.mdx).
 - **Explore traffic.** Take the [app tour](./features/app-tour.mdx), explore the [map](./features/map.mdx) or open the [IP inspector](./features/ip-inspector.mdx).
 - **Investigate abuse.** Check [Spamhaus DROP lists](./features/drop-lists.mdx) and [CrowdSec](./features/crowdsec.mdx) or prepare [abuse reports](./features/abuse-reports.mdx).

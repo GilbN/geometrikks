@@ -212,7 +212,6 @@ def run_args(**overrides: object) -> argparse.Namespace:
         "pg_admin_url": ADMIN_URL,
         "city_db": Path("/geo/city.mmdb"),
         "asn_db": Path("/geo/asn.mmdb"),
-        "carto_key": "k",
         "esri_key": "e",
     }
     return argparse.Namespace(**{**values, **overrides})
@@ -475,8 +474,8 @@ def test_cleanup_keeps_a_dry_run_folder_with_an_unreadable_ledger(
     [
         ([], 0, run.EXIT_DONE),
         ([], 1, run.EXIT_FAILED),
-        (["no CARTO key"], 1, run.EXIT_REFUSED),
-        (["no CARTO key"], 0, run.EXIT_REFUSED),
+        (["no Esri key"], 1, run.EXIT_REFUSED),
+        (["no Esri key"], 0, run.EXIT_REFUSED),
     ],
 )
 def test_dry_run_exits_refused_on_problems_else_failed_when_the_list_fails(
@@ -565,7 +564,6 @@ class HeldRun(run.FullRun):
             machine_password="m",
             city_db=Path("/geo/city.mmdb"),
             asn_db=Path("/geo/asn.mmdb"),
-            carto_key="k",
             live_dir=Path("/x/live"),
         )
         self.failure = failure
@@ -1127,7 +1125,7 @@ def test_stop_app_fails_the_run_when_the_app_exits_abnormally(
 
 
 def test_only_takes_scene_and_clip_ids_and_splits_them() -> None:
-    inputs = run.ShotInputs(carto_key="k", pg_admin_url=ADMIN_URL, esri_key="e")
+    inputs = run.ShotInputs(pg_admin_url=ADMIN_URL, esri_key="e")
     args = run.parse_args(["--only", "map,tour-clip"], inputs)
     assert [shot.name for shot in run._shot_list(args.only)][:1] == ["map-desktop-dark"]
     assert [take.name for take in run._take_list(args.only)] == ["tour-clip-desktop", "tour-clip-phone"]
@@ -1140,7 +1138,7 @@ def test_only_clips_takes_no_shots_and_only_scenes_takes_no_clips() -> None:
 
 
 def test_only_refuses_an_id_that_is_neither_scene_nor_clip(capsys: pytest.CaptureFixture[str]) -> None:
-    inputs = run.ShotInputs(carto_key="k", pg_admin_url=ADMIN_URL, esri_key="e")
+    inputs = run.ShotInputs(pg_admin_url=ADMIN_URL, esri_key="e")
     with pytest.raises(SystemExit):
         run.parse_args(["--only", "nope"], inputs)
     assert "nope" in capsys.readouterr().err

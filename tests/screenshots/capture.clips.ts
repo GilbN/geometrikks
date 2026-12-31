@@ -95,7 +95,7 @@ for (const take of plan.clips) {
           : take.chapters
       expect(labels).toEqual(expected)
       console.log(`${take.name}: ${recorded.frames} frames over ${recorded.end.toFixed(1)} s`)
-      expect(refused, "requests to hosts other than the app, CARTO and Esri").toEqual([])
+      expect(refused, "requests to hosts other than the app, OpenFreeMap and Esri").toEqual([])
     } finally {
       await context.close()
     }

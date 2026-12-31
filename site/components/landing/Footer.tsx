@@ -8,7 +8,7 @@ const groups = [
     links: [
       { href: "/docs/", label: "Introduction" },
       { href: "/docs/get-started/quickstart/", label: "Quickstart" },
-      { href: "/docs/get-started/geolite2/", label: "GeoLite2 and the CARTO key" },
+      { href: "/docs/get-started/geolite2/", label: "GeoIP and map tiles" },
       { href: "/docs/get-started/upgrading/", label: "Upgrading" },
     ],
   },

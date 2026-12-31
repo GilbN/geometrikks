@@ -587,7 +587,6 @@ export const STAGES: Record<string, Stage> = {
   satellite: async (page, shot) => {
     await expect(page.locator(".maplibregl-canvas")).toBeVisible({ timeout: LOAD_TIMEOUT })
     await findMap(page)
-    // The satellite style swaps in after the street map, once CARTO's style it is built from has loaded.
     await page.waitForFunction(
       () => "satellite" in window.__shotsMap.getStyle().sources,
       undefined,

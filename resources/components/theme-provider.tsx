@@ -29,7 +29,7 @@ import { visionPalette } from "@/lib/color-vision"
 
 // Routing between signed-out and signed-in views can remount the provider.
 let unsavedVision: ColorVision | undefined
-let unsavedThemeColors: boolean | undefined
+const unsavedSwitches = new Map<string, boolean>()
 const unsavedFonts = new Map<string, DisplayFont>()
 const unsavedPatterns: Partial<Record<ColorVision, PatternStyle>> = {}
 
@@ -47,6 +47,8 @@ type ThemeProviderState = {
   patternStyles: Record<ColorVision, PatternStyle>
   patternStyle: PatternStyle
   setShowPatterns: (enabled: boolean) => void
+  tintMaps: boolean
+  setTintMaps: (value: boolean) => void
   themeColors: boolean
   setThemeColors: (enabled: boolean) => void
   pageTitleFont: DisplayFont
@@ -92,6 +94,21 @@ function writeStorage(key: string, value: string) {
   }
 }
 
+function useThemeSwitch(key: string) {
+  const [enabled, setEnabled] = useState(
+    () => unsavedSwitches.get(key) ?? readStorage(key) === "on",
+  )
+  const save = useCallback(
+    (next: boolean) => {
+      if (writeStorage(key, next ? "on" : "off")) unsavedSwitches.delete(key)
+      else unsavedSwitches.set(key, next)
+      setEnabled(next)
+    },
+    [key],
+  )
+  return [enabled, save] as const
+}
+
 function useDisplayFont(key: string, fallback: DisplayFont) {
   const [font, setFont] = useState<DisplayFont>(() => {
     const stored = unsavedFonts.get(key) ?? readStorage(key)
@@ -124,9 +141,8 @@ export function ThemeProvider({
     standard: readPatternStyle("standard"),
     colorblind: readPatternStyle("colorblind"),
   }))
-  const [themeColors, setThemeColorsState] = useState(
-    () => unsavedThemeColors ?? readStorage(THEME_STORAGE_KEYS.themeColors) === "on",
-  )
+  const [themeColors, setThemeColors] = useThemeSwitch(THEME_STORAGE_KEYS.themeColors)
+  const [tintMaps, setTintMaps] = useThemeSwitch("geometrikks-tint-maps")
   const [hostInitialFont, setHostInitialFont] = useDisplayFont(
     "geometrikks-host-initial-font",
     "runr",
@@ -219,12 +235,9 @@ export function ThemeProvider({
       sidebarFont,
       setSidebarFont,
       paletteTheme,
-      setThemeColors: (enabled) => {
-        unsavedThemeColors = writeStorage(THEME_STORAGE_KEYS.themeColors, enabled ? "on" : "off")
-          ? undefined
-          : enabled
-        setThemeColorsState(enabled)
-      },
+      setThemeColors,
+      tintMaps,
+      setTintMaps,
       setColorVision: (value) => {
         unsavedVision = writeStorage(THEME_STORAGE_KEYS.colorVision, value) ? undefined : value
         setVision(value)
@@ -249,6 +262,9 @@ export function ThemeProvider({
     colorVision,
     patternStyles,
     themeColors,
+    setThemeColors,
+    tintMaps,
+    setTintMaps,
     hostInitialFont,
     setHostInitialFont,
     pageTitleFont,

@@ -20,7 +20,7 @@ export function Pangolin() {
         <a href="/docs/sources/loki/">read the log through Grafana Loki</a>.
       </p>
       <p>
-        Get your <a href="/docs/get-started/geolite2/">MaxMind account ID, GeoLite2 license key and CARTO basemap key</a>.
+        Set up <a href="/docs/get-started/geolite2/">GeoIP and map tiles</a>.
       </p>
       <h2>Configure Traefik's access log</h2>
       <p>

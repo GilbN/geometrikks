@@ -143,7 +143,7 @@
     },
     "satellite": {
       "title": "Satellite map",
-      "alt": "The map's Satellite view, with request markers over Esri World Imagery and CARTO's borders and place names.",
+      "alt": "Request markers, country borders and place names over Esri World Imagery.",
       "variants": {
         "desktop-dark": {
           "file": "satellite-desktop-dark.webp",

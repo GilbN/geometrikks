@@ -1372,14 +1372,6 @@ class MapSettings(LegacyEnvNamesSettings):
             "locations. If there are none, it shows the whole world."
         ),
     )
-    carto_api_key: str = Field(
-        default="",
-        description=(
-            "CARTO requires a separate basemaps API key for each deployment. Get a free key at "
-            "https://carto.com/basemaps/apikey. The browser sends it as ?key= with every basemap "
-            "request. Anyone who can open the map can see the key."
-        ),
-    )
     esri_api_key: str = Field(
         default="",
         description=(

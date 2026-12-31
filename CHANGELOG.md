@@ -9,14 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Turn on [Tint maps](https://geometrikks.dev/docs/features/app-tour/#appearance) to match Map and Geo Logs to your theme.
 - Choose [IP2Location](https://geometrikks.dev/docs/get-started/geolite2/#ip2location) for City and ASN lookups without an account.
 - Use [More filters](https://geometrikks.dev/docs/features/app-tour#access-logs) in Access Logs, Error Logs, Geo Logs and Analytics to include or exclude values from a row.
 - The map, Geo Logs, IP inspector and API show each IP’s [GeoIP accuracy radius](https://geometrikks.dev/docs/features/map#accuracy-radius) when available.
 
 ### Changed
 
-- **Breaking:** GeoMetrikks cannot start if [custom GeoIP paths](https://geometrikks.dev/docs/get-started/upgrading/#custom-geoip-paths) point to one file or use another provider's filenames.
-- **Breaking:** `GEOIP_ASN_ENABLED=false` no longer disables [GeoLite2 ASN downloads and lookups](https://geometrikks.dev/docs/get-started/upgrading#if-you-disabled-asn-lookups), and `GET /api/v1/system/about` no longer returns `geoipAsnEnabled`.
+- **Note** · Maps now use [OpenFreeMap](https://geometrikks.dev/docs/get-started/upgrading/#map-tiles) without an API key, and `GET /api/v1/settings` no longer returns `map.cartoApiKey`.
+- **Warning** · GeoMetrikks cannot start if [custom GeoIP paths](https://geometrikks.dev/docs/get-started/upgrading/#custom-geoip-paths) point to one file or use another provider's filenames.
+- **Note** · `GEOIP_ASN_ENABLED=false` no longer disables [GeoLite2 ASN downloads and lookups](https://geometrikks.dev/docs/get-started/upgrading#if-you-disabled-asn-lookups), and `GET /api/v1/system/about` no longer returns `geoipAsnEnabled`.
 
 ### Fixed
 

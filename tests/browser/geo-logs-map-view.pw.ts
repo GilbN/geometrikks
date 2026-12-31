@@ -40,7 +40,7 @@ async function openGeoLogs(page: Page) {
     )
     localStorage.setItem("mutedIpsVersion", "empty")
   })
-  await page.route("**/gl/*/style.json*", (route) =>
+  await page.route("**/static/basemaps/*.json*", (route) =>
     route.fulfill({ json: { version: 8, sources: {}, layers: [] } }),
   )
   let coordinates: number[] | null = NEW_YORK

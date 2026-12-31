@@ -65,11 +65,11 @@ async function setup(
       },
     }),
   )
-  // The street map and the satellite build both read a CARTO style. Neither needs real tiles.
-  const styles = { requests: 0, failDarkMatter: false }
-  await page.route("**/gl/*/style.json*", (route) => {
+  // The street map and the satellite build both read a local style. Neither needs real tiles.
+  const styles = { requests: 0, failDark: false }
+  await page.route("**/static/basemaps/*.json*", (route) => {
     styles.requests += 1
-    if (styles.failDarkMatter && route.request().url().includes("dark-matter"))
+    if (styles.failDark && route.request().url().includes("dark.json"))
       return route.fulfill({ status: 500 })
     return route.fulfill({
       json: {
@@ -150,7 +150,7 @@ test("satellite reports a failed style load and keeps the street map", async ({ 
   await page.setViewportSize({ width: 1280, height: 844 })
   const { tokens, styles } = await setup(page, "test-esri-key")
   await expect.poll(async () => (await mapState(page)).sources).toContain("geo-data")
-  styles.failDarkMatter = true
+  styles.failDark = true
   const toggle = page.getByRole("switch", { name: "Satellite", exact: true })
 
   await toggle.click()

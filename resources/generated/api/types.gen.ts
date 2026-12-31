@@ -3951,10 +3951,6 @@ export type MalformedTimeSeriesResponse = {
  */
 export type MapSettingsView = {
   /**
-   * The CARTO basemap key from MAP_CARTO_API_KEY, or null. It is no secret, since the browser sends it with every map tile request.
-   */
-  cartoApiKey: string | null;
-  /**
    * Null means the map opens on the server locations, or on the whole world.
    */
   defaultView: DefaultMapView | null;

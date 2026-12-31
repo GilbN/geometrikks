@@ -24,6 +24,12 @@ The `pull` command downloads the images in the Compose file. The `up -d` command
 
 GeoMetrikks skips requests that your proxy logs while the app or an agent is offline. At startup, it reads each file from the end and each Loki source from the current time. To recover the missing requests, use [import-logs](../operate/cli/import-logs.mdx) for files or [import-loki](../operate/cli/import-loki.mdx) for Loki.
 
+## Map tiles
+
+GeoMetrikks now uses [OpenFreeMap](./geolite2.mdx#map-tiles). If you restrict outbound requests, allow browsers to reach `tiles.openfreemap.org`. You can remove `MAP_CARTO_API_KEY` from your environment. GeoMetrikks ignores it.
+
+`GET /api/v1/settings` no longer returns `map.cartoApiKey`. Update clients that require this field.
+
 ## Database image updates
 
 The Compose file uses the `timescale/timescaledb-ha:pg18` tag. The image contains several versions of TimescaleDB and TimescaleDB Toolkit. After `docker compose pull`, existing databases keep their installed extension versions. To update them, use `ALTER EXTENSION timescaledb UPDATE;` and `ALTER EXTENSION timescaledb_toolkit UPDATE;`.

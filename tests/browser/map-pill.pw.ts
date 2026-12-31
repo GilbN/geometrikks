@@ -22,11 +22,11 @@ async function setup(page: Page, { serverLocation = true } = {}) {
     settings.map.serverLongitude = serverLocation ? OSLO.longitude : null
     return route.fulfill({ json: settings })
   })
-  await page.route("**/gl/*/style.json*", (route) =>
+  await page.route("**/static/basemaps/*.json*", (route) =>
     route.fulfill({
       json: {
         version: 8,
-        glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
+        glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
         // MapLibre credits only sources that a layer uses.
         sources: {
           credit: {

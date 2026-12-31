@@ -10,6 +10,7 @@ preferences in this browser.
 | Light mode theme | `aurora`, `moss`, `forge`, `night`, `glacier`, `dusk`, `lyng`, `storm` | `geometrikks-light-theme` |
 | Dark mode theme | `aurora`, `moss`, `forge`, `night`, `glacier`, `dusk`, `lyng`, `storm` | `geometrikks-dark-theme` |
 | Color vision | `standard`, `colorblind` | `geometrikks-color-vision` |
+| Tint maps | `on`, `off` (default) | `geometrikks-tint-maps` |
 | Use theme colors | `on`, `off` | `geometrikks-theme-colors` |
 | Standard patterns | `solid` (default), `patterned` | `geometrikks-patterns-standard` |
 | Colorblind friendly patterns | `solid`, `patterned` (default) | `geometrikks-patterns-colorblind` |
@@ -44,7 +45,10 @@ The app no longer reads `geometrikks-dark-appearance`.
    pick up the entry.
 2. Add `resources/themes/<id>.css` with the two selectors below, and import it after
    the last theme in `resources/main.css`. Use the catalog ID as the file name.
-3. Run the checks below and inspect the development preview.
+3. Add the light and dark map colors to [basemap.ts](./basemap.ts). Use six-digit hex
+   values. Check the coastline, borders and country names at regional zoom, then
+   check rivers and residential areas at city zoom.
+4. Run the checks below and inspect the development preview.
 
 | Scheme | Selector |
 | --- | --- |

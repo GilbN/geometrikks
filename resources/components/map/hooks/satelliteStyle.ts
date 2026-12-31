@@ -1,13 +1,4 @@
-/**
- * The Satellite view draws Esri World Imagery under the borders and place
- * names of CARTO Dark Matter. It leaves out CARTO's land, water, roads and
- * buildings so the imagery shows through.
- */
-
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl"
-
-export const CARTO_DARK_STYLE_URL =
-  "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
 
 const ESRI_IMAGERY_TILES =
   "https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
@@ -20,16 +11,16 @@ const ESRI_ATTRIBUTION =
 
 const SATELLITE_SOURCE_ID = "satellite"
 
-const KEPT_BORDER_LAYERS = new Set(["boundary_country_inner", "boundary_state"])
-const KEPT_LABEL_SOURCE_LAYERS = new Set(["places", "water"])
+const COUNTRY_BORDERS = new Set(["boundary_country_z0-4", "boundary_country_z5-"])
+const KEPT_LABEL_SOURCE_LAYERS = new Set(["place", "water_name"])
 
 function keepsLayer(layer: LayerSpecification): boolean {
-  if (KEPT_BORDER_LAYERS.has(layer.id)) return true
+  if (COUNTRY_BORDERS.has(layer.id) || layer.id === "boundary_state") return true
   return layer.type === "symbol" && KEPT_LABEL_SOURCE_LAYERS.has(layer["source-layer"] ?? "")
 }
 
 function restyleForImagery(layer: LayerSpecification): LayerSpecification {
-  if (layer.id === "boundary_country_inner" && layer.type === "line") {
+  if (COUNTRY_BORDERS.has(layer.id) && layer.type === "line") {
     return {
       ...layer,
       paint: {
@@ -44,14 +35,19 @@ function restyleForImagery(layer: LayerSpecification): LayerSpecification {
   if (layer.type === "symbol") {
     return {
       ...layer,
-      paint: { ...layer.paint, "text-halo-color": "rgba(0, 0, 0, 0.85)", "text-halo-width": 1.4 },
+      paint: {
+        ...layer.paint,
+        "text-color": "#fff",
+        "text-halo-color": "rgba(0, 0, 0, 0.85)",
+        "text-halo-width": 1.4,
+      },
     }
   }
   return layer
 }
 
 export function buildSatelliteStyle(
-  cartoDark: StyleSpecification,
+  darkStyle: StyleSpecification,
   esriApiKey: string,
 ): StyleSpecification {
   const imagery: LayerSpecification = {
@@ -60,7 +56,7 @@ export function buildSatelliteStyle(
     source: SATELLITE_SOURCE_ID,
   }
   const layers: LayerSpecification[] = []
-  for (const layer of cartoDark.layers) {
+  for (const layer of darkStyle.layers) {
     if (layer.type === "background") {
       layers.push(layer, imagery)
     } else if (keepsLayer(layer)) {
@@ -69,9 +65,9 @@ export function buildSatelliteStyle(
   }
   if (!layers.includes(imagery)) layers.unshift(imagery)
   return {
-    ...cartoDark,
+    ...darkStyle,
     sources: {
-      ...cartoDark.sources,
+      ...darkStyle.sources,
       [SATELLITE_SOURCE_ID]: {
         type: "raster",
         tiles: [`${ESRI_IMAGERY_TILES}?token=${encodeURIComponent(esriApiKey)}`],
