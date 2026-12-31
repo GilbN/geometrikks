@@ -7954,18 +7954,6 @@ export const MalformedTimeSeriesResponseSchema = {
 export const MapSettingsViewSchema = {
   description: "The map setup.",
   properties: {
-    cartoApiKey: {
-      description:
-        "The CARTO basemap key from MAP_CARTO_API_KEY, or null. It is no secret, since the browser sends it with every map tile request.",
-      oneOf: [
-        {
-          type: "string",
-        },
-        {
-          type: "null",
-        },
-      ],
-    },
     defaultView: {
       description:
         "Null means the map opens on the server locations, or on the whole world.",
@@ -8022,7 +8010,6 @@ export const MapSettingsViewSchema = {
     },
   },
   required: [
-    "cartoApiKey",
     "defaultView",
     "esriApiKey",
     "serverLatitude",

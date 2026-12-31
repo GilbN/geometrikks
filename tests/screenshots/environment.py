@@ -57,7 +57,6 @@ PASSTHROUGH: frozenset[str] = frozenset(
     }
 )
 ENV_FILE_VAR = "GEOMETRIKKS_ENV_FILE"
-CARTO_VAR = "MAP_CARTO_API_KEY"
 ESRI_VAR = "MAP_ESRI_API_KEY"
 ESRI_PLACEHOLDER = "screenshot-placeholder"
 SATELLITE_SCENE = "satellite"
@@ -69,7 +68,6 @@ MIN_DISK = 10 * 10**9
 
 @dataclass(frozen=True, slots=True)
 class ShotInputs:
-    carto_key: str | None
     pg_admin_url: str | None
     esri_key: str | None = None
 
@@ -83,7 +81,6 @@ def _scrubbed(name: str) -> bool:
 def scrub_process_env(environ: MutableMapping[str, str]) -> ShotInputs:
     """Keep the explicit screenshot inputs, then delete every app setting and turn dotenv loading off."""
     inputs = ShotInputs(
-        carto_key=environ.get(CARTO_VAR) or None,
         pg_admin_url=environ.get(PG_ADMIN_VAR) or None,
         esri_key=environ.get(ESRI_VAR) or None,
     )
@@ -104,7 +101,6 @@ class RunConfig:
     machine_password: str
     city_db: Path
     asn_db: Path
-    carto_key: str
     esri_key: str = ""
     servers: tuple[str, ...] = ("edge", "homelab")
     live_dir: Path
@@ -146,7 +142,6 @@ def app_env(
         "GEOIP_DB_PATH": str(config.city_db),
         "GEOIP_ASN_DB_PATH": str(config.asn_db),
         "MAP_AUTO_DETECT_SERVER_LOCATION": "false",
-        "MAP_CARTO_API_KEY": config.carto_key,
         # Any key enables the Satellite switch. Only the satellite scene turns Satellite on, and the
         # capture browser lets Esri through for that scene alone, so the placeholder never reaches Esri.
         "MAP_ESRI_API_KEY": config.esri_key or ESRI_PLACEHOLDER,
@@ -189,7 +184,6 @@ class Facts:
     docker_ok: bool
     city_db_exists: bool
     asn_db_exists: bool
-    carto_key_set: bool
     esri_key_needed: bool
     """Whether the run takes the satellite scene, the one that loads Esri imagery."""
     esri_key_set: bool
@@ -242,8 +236,6 @@ def preflight_problems(facts: Facts) -> list[str]:
         problems.append("The GeoLite2 City database is missing: pass --city-db.")
     if not facts.asn_db_exists:
         problems.append("The GeoLite2 ASN database is missing: pass --asn-db.")
-    if not facts.carto_key_set:
-        problems.append(f"No CARTO key: export {CARTO_VAR} or pass --carto-key.")
     if facts.esri_key_needed and not facts.esri_key_set:
         problems.append(
             f"No Esri key: the {SATELLITE_SCENE} scene and the tour clip need one. Export {ESRI_VAR} "

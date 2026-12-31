@@ -51,10 +51,7 @@ for (const shot of plan.shots) {
         caret: "hide",
         scale: "device",
       })
-      expect(
-        refused,
-        "requests to hosts other than the app and CARTO, or AbuseIPDB calls the browser does not answer",
-      ).toEqual([])
+      expect(refused, "unexpected external requests or unhandled AbuseIPDB calls").toEqual([])
     } finally {
       await context.close()
     }

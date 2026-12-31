@@ -1,5 +1,5 @@
 ---
-title: GeoIP and the CARTO key
+title: GeoIP and map tiles
 description: Choose a GeoIP provider, check your databases and set up map tiles.
 ---
 
@@ -92,8 +92,6 @@ After startup, check that GeoMetrikks can read both databases.
 If the request is missing, follow the [quickstart checks](./quickstart.mdx#check-your-first-request).
 
 **About** checks the files on disk. **Status** shows the databases in use. If a replacement fails, GeoMetrikks can still use the previous database. Replace a damaged file before you restart. If either database is unavailable, see [Geo-degraded mode](#geo-degraded-mode).
-
-For map tiles, get a separate [CARTO key](#carto-basemap-key).
 
 ## Refresh
 
@@ -214,20 +212,11 @@ Database and Contents Copyright (c) 2026 MaxMind, Inc. · [GeoLite EULA](https:/
 
 GeoLite2 includes geographic data from [GeoNames](https://www.geonames.org) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-## CARTO basemap key
+## Map tiles
 
-[CARTO](https://carto.com/basemaps) supplies map tiles with data from OpenStreetMap. CARTO requires a separate key for each installation. Anyone who opens the map can see the key in the browser's tile requests.
+The map and Geo Logs use [OpenFreeMap](https://openfreemap.org/) without an API key. Your browser needs access to `tiles.openfreemap.org` for tiles, fonts and icons. If it cannot reach that host, the basemap will be blank.
 
-1. [Request a free CARTO key](https://carto.com/basemaps/apikey).
-2. Enter the key in `.env`.
-
-```bash
-MAP_CARTO_API_KEY=<your-key>
-```
-
-For an existing installation, run `docker compose up -d`.
-
-The map can load without a key, but CARTO can watermark the tiles or refuse the requests. Both licenses require visible credits. Keep the CARTO and OpenStreetMap credits in the corner of the map.
+GeoMetrikks uses Positron in light mode and a custom version of Dark in dark mode. Keep the OpenFreeMap, OpenMapTiles and OpenStreetMap credits visible on the map.
 
 ## Esri satellite key
 
@@ -243,6 +232,6 @@ MAP_ESRI_API_KEY=<your-key>
 
 For an existing installation, run `docker compose up -d`.
 
-Select **Satellite** on the map. Esri's credit appears next to CARTO's. On a phone, tap **Esri** at the end of the credit line to read it.
+Select **Satellite** on the map. Esri's credit appears beside the map credits. On a phone, tap **Esri** at the end of the credit line to read it.
 
 For other settings, see [GeoIP](../reference/configuration.mdx#geoip) and [Map](../reference/configuration.mdx#map).

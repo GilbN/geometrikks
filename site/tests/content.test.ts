@@ -13,6 +13,7 @@ const CONFIGURATION_PAGE = "reference/configuration.mdx";
 const EXTRA_ENV_NAMES = new Set([
   "GEOMETRIKKS_ENV_FILE",
   "GEOIP_ASN_ENABLED",
+  "MAP_CARTO_API_KEY", // Older releases read this key. The upgrade guide covers its removal.
   "IT_DB_HOST",
   "IT_DB_PORT",
   "IT_DB_USER",

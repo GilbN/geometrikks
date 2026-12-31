@@ -497,6 +497,8 @@ test("settings page mixes light and dark themes", async ({ context, page }) => {
 
   await nameButton(COLOR_THEMES[COLOR_THEMES.length - 1]).focus()
   await page.keyboard.press("Tab")
+  await expect(page.getByRole("switch", { name: "Tint maps" })).toBeFocused()
+  await page.keyboard.press("Tab")
   await expect(themeColors(page)).toBeFocused()
   await page.keyboard.press("Tab")
   await expect(patterns(page)).toBeFocused()

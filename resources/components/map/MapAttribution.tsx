@@ -19,9 +19,7 @@
  *
  * GeoMap sets `foldEsriCredit` on phones over satellite imagery. The Esri
  * credit then folds behind an "Esri" button, so the portrait line and the
- * sideways pill each stay one row. CARTO wants its own credit always on the
- * map, but Esri allows its source names behind an expandable control on
- * small screens.
+ * sideways pill can show the map credits beside the button.
  */
 
 import { Info } from "lucide-react"
@@ -92,6 +90,23 @@ export function MapAttribution({
     container?.toggleAttribute("data-esri-fold", folded)
     container?.toggleAttribute("data-esri-open", open)
   }, [container, folded, open])
+
+  // MapLibre orders credits by HTML length. When Esri comes first, fold
+  // its separator too so the remaining credit doesn't start with a bar.
+  useEffect(() => {
+    if (!folded) return
+    const credits = container.querySelector(".maplibregl-ctrl-attrib-inner")
+    if (!credits) return
+    const groupSeparator = () => {
+      const esri = credits.querySelector(".esri-credit")
+      const separator = esri?.nextSibling
+      if (separator?.nodeValue === " | ") esri?.append(separator)
+    }
+    groupSeparator()
+    const changes = new MutationObserver(groupSeparator)
+    changes.observe(credits, { childList: true })
+    return () => changes.disconnect()
+  }, [container, folded])
 
   if (!folded) return null
   // The leading space keeps "Hide" off the end of the expanded credit.

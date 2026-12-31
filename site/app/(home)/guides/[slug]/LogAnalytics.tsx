@@ -54,7 +54,7 @@ export function LogAnalytics() {
         separate rotation policy for the original files. Aggregated statistics can outlive the raw rows.
       </p>
       <p>
-        The dashboard uses JavaScript and a session cookie. The operator's browser fetches map tiles from CARTO.
+        The dashboard uses JavaScript and a session cookie. The operator's browser fetches map tiles from an external provider.
         With AbuseIPDB configured, opening an IP can send it to that service. Looking up an abuse contact can send
         the address to a registry over RDAP. Review <a href="/docs/#outbound-traffic">outbound traffic</a> before
         enabling lookups.

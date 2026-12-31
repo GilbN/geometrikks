@@ -1,78 +1,81 @@
 /**
- * Hook for theme-aware map style URL plus the request hook that attaches the
- * configured CARTO API key. `ready` is false until the runtime settings have
- * settled: react-map-gl reads transformRequest only when it creates the map,
- * so a map mounted before the key arrives would stay keyless for its lifetime.
- *
- * With `satellite` on and an Esri key configured, the style is CARTO Dark
- * Matter rebuilt around Esri imagery. On the first load `ready` also waits
- * for that style, so a saved Satellite choice doesn't flash the street map.
- * Once ready, it stays ready. GeoMap unmounts the map whenever `ready` is
- * false, so a later switch to satellite keeps the street map up until the
- * new style arrives.
+ * Wait for the saved map style on first load. A later switch must leave
+ * the map mounted so the camera and selection survive.
  */
 
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import type { StyleSpecification } from "maplibre-gl"
 import { useMemo, useState } from "react"
 
+import type { ResolvedTheme } from "@/lib/theme"
+import { mapColors } from "@/themes/basemap"
 import { visionPalette } from "@/lib/color-vision"
 import { useTheme } from "@/components/theme-provider"
 import { useRuntimeSettings } from "@/lib/queries"
 
 import { trafficStyles } from "../layers"
-import { createCartoRequestTransform, withCartoApiKey } from "./cartoRequestTransform"
-import { buildSatelliteStyle, CARTO_DARK_STYLE_URL } from "./satelliteStyle"
+import { tintMapStyle } from "./tintMapStyle"
+import { buildSatelliteStyle } from "./satelliteStyle"
 
 const MAP_STYLES = {
-  dark: CARTO_DARK_STYLE_URL,
-  light: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+  dark: "/static/basemaps/dark.json",
+  light: "/static/basemaps/positron.json",
 } as const
 
-async function fetchCartoDarkStyle(
-  cartoApiKey: string | null | undefined,
-): Promise<StyleSpecification> {
-  const response = await fetch(withCartoApiKey(CARTO_DARK_STYLE_URL, cartoApiKey))
-  if (!response.ok) throw new Error(`CARTO style request failed with ${response.status}`)
-  return (await response.json()) as StyleSpecification
+function useBaseStyle(scheme: ResolvedTheme, enabled: boolean) {
+  return useQuery({
+    queryKey: ["map-style", scheme],
+    queryFn: async () => {
+      const response = await fetch(MAP_STYLES[scheme])
+      if (!response.ok) throw new Error(`Map style request failed with ${response.status}`)
+      return { scheme, style: (await response.json()) as StyleSpecification }
+    },
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
 }
 
 export function useMapStyle({ satellite = false }: { satellite?: boolean } = {}) {
   // resolvedTheme, not theme: "system" has to land on whichever mode the
   // rest of the page is showing, and it changes live with the OS setting.
-  const { resolvedTheme, colorVision, paletteTheme } = useTheme()
+  const { resolvedTheme, colorVision, paletteTheme, tintMaps, lightTheme, darkTheme } = useTheme()
   const { data: runtimeSettings, isPending } = useRuntimeSettings()
-  const cartoApiKey = runtimeSettings?.map.cartoApiKey
   const esriApiKey = runtimeSettings?.map.esriApiKey
-  const transformRequest = useMemo(() => createCartoRequestTransform(cartoApiKey), [cartoApiKey])
 
   const showSatellite = satellite && Boolean(esriApiKey)
-  const { data: cartoDark, isError: satelliteFailed } = useQuery({
-    queryKey: ["map-style", "carto-dark", cartoApiKey],
-    queryFn: () => fetchCartoDarkStyle(cartoApiKey),
-    enabled: showSatellite,
-    staleTime: Number.POSITIVE_INFINITY,
-  })
+  const dark = useBaseStyle("dark", showSatellite)
+  const darkStyle = dark.data?.style
   const satelliteStyle = useMemo(
     () =>
-      showSatellite && cartoDark && esriApiKey
-        ? buildSatelliteStyle(cartoDark, esriApiKey)
+      showSatellite && darkStyle && esriApiKey
+        ? buildSatelliteStyle(darkStyle, esriApiKey)
         : undefined,
-    [showSatellite, cartoDark, esriApiKey],
+    [showSatellite, darkStyle, esriApiKey],
+  )
+
+  // Keep the street style ready for the switch back from Satellite.
+  const { data: base, isPending: streetPending } = useBaseStyle(resolvedTheme, tintMaps)
+  const streetTheme = base?.scheme === "light" ? lightTheme : darkTheme
+  const tintedStyle = useMemo(
+    () =>
+      tintMaps && base ? tintMapStyle(base.style, mapColors[streetTheme][base.scheme]) : undefined,
+    [tintMaps, base, streetTheme],
   )
 
   const [ready, setReady] = useState(false)
-  const satellitePending = showSatellite && !cartoDark && !satelliteFailed
-  if (!ready && !isPending && !satellitePending) setReady(true)
+  const waiting =
+    (satellite && isPending) || (showSatellite && dark.isPending) || (tintMaps && streetPending)
+  if (!ready && !waiting) setReady(true)
 
   const mapScheme = satelliteStyle ? "dark" : resolvedTheme
   return {
     mapPalette: visionPalette(colorVision, paletteTheme, mapScheme),
-    mapStyle: satelliteStyle ?? MAP_STYLES[resolvedTheme],
+    mapStyle: satelliteStyle ?? tintedStyle ?? MAP_STYLES[resolvedTheme],
     traffic: trafficStyles[mapScheme][colorVision],
-    transformRequest,
+    satelliteActive: Boolean(satelliteStyle),
     satelliteAvailable: Boolean(esriApiKey),
-    satelliteFailed: showSatellite && satelliteFailed,
+    satelliteFailed: showSatellite && dark.isError,
     ready,
   }
 }

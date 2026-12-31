@@ -265,6 +265,8 @@ export function AppearancePage() {
     paletteTheme,
     themeColors,
     setThemeColors,
+    tintMaps,
+    setTintMaps,
     colorVision,
     setColorVision,
     patternStyle,
@@ -276,6 +278,8 @@ export function AppearancePage() {
   const visionDescriptionId = useId()
   const patternsId = useId()
   const patternsHintId = useId()
+  const tintMapsId = useId()
+  const tintMapsHintId = useId()
   const themeColorsId = useId()
   const themeColorsHintId = useId()
   const schemeHeadingId = useId()
@@ -332,6 +336,23 @@ export function AppearancePage() {
           {COLOR_THEMES.map((value) => (
             <ThemeCard key={value} colorTheme={value} />
           ))}
+        </div>
+        <div className="flex items-center justify-between gap-4 rounded-xl bg-glass-card p-4 ring-1 ring-border backdrop-blur-[2px]">
+          <div className="space-y-1">
+            <Label htmlFor={tintMapsId} className="cursor-pointer text-sm font-medium">
+              Tint maps
+            </Label>
+            <p id={tintMapsHintId} className="text-sm leading-normal text-muted-foreground">
+              Match the basemap in Map and Geo Logs to your theme. Traffic colors and satellite
+              imagery stay the same.
+            </p>
+          </div>
+          <Switch
+            id={tintMapsId}
+            checked={tintMaps}
+            onCheckedChange={setTintMaps}
+            aria-describedby={tintMapsHintId}
+          />
         </div>
       </section>
 

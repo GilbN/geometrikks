@@ -531,8 +531,7 @@
   }
 }
 
-/* MapAttribution's folded Esri credit. The CARTO credit and the toggle share
-   one line, and the toggle's padding gives the 10px text a usable tap area.
+/* MapAttribution's folded Esri credit. The toggle's padding gives the 10px text a usable tap area.
    MapLibre's open compact pill makes the inner credit a block, so the second
    selector outranks it to keep the toggle on the same line. */
 .maplibregl-ctrl-attrib[data-esri-fold]:not(.maplibregl-compact) .maplibregl-ctrl-attrib-inner,

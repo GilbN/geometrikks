@@ -188,8 +188,7 @@ There are no pre-commit hooks. Run the checks above before you push.
 - Ban and unban need `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD`.
   Leave them out of test servers that exercise the ban UI, and never ban a
   real IP.
-- `MAP_CARTO_API_KEY` and `MAP_ESRI_API_KEY` belong to each deployment. Never
-  commit one or default to one.
+- `MAP_ESRI_API_KEY` belongs to each deployment. Never commit a key or set a default.
 
 ## Backend
 

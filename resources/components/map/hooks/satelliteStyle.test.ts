@@ -2,69 +2,40 @@ import type { StyleSpecification } from "maplibre-gl"
 import { describe, expect, it } from "vite-plus/test"
 
 import { buildSatelliteStyle } from "./satelliteStyle"
+import dark from "../../../static/basemaps/dark.json"
 
-const cartoDark: StyleSpecification = {
-  version: 8,
-  glyphs: "https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf",
-  sources: {
-    protomaps: {
-      type: "vector",
-      url: "https://tiles.basemaps.cartocdn.com/vectortiles/carto.streets/v1/tiles.json",
-    },
-  },
-  layers: [
-    { id: "background", type: "background", paint: { "background-color": "#0e0e0e" } },
-    { id: "water", type: "fill", source: "protomaps", "source-layer": "water" },
-    { id: "road_pri_fill_noramp", type: "line", source: "protomaps", "source-layer": "roads" },
-    { id: "boundary_county", type: "line", source: "protomaps", "source-layer": "boundaries" },
-    {
-      id: "boundary_state",
-      type: "line",
-      source: "protomaps",
-      "source-layer": "boundaries",
-      paint: { "line-width": 1 },
-    },
-    {
-      id: "boundary_country_outline",
-      type: "line",
-      source: "protomaps",
-      "source-layer": "boundaries",
-    },
-    {
-      id: "boundary_country_inner",
-      type: "line",
-      source: "protomaps",
-      "source-layer": "boundaries",
-    },
-    { id: "watername_ocean", type: "symbol", source: "protomaps", "source-layer": "water" },
-    { id: "place_country_1", type: "symbol", source: "protomaps", "source-layer": "places" },
-    { id: "poi_park", type: "symbol", source: "protomaps", "source-layer": "pois" },
-    { id: "roadname_major", type: "symbol", source: "protomaps", "source-layer": "roads" },
-  ],
-}
+const darkStyle = dark as StyleSpecification
 
 describe("buildSatelliteStyle", () => {
-  it("puts the imagery right above the background and keeps only borders and place labels", () => {
-    const style = buildSatelliteStyle(cartoDark, "esri-key")
+  it("keeps the OpenFreeMap borders and labels above the imagery", () => {
+    const style = buildSatelliteStyle(darkStyle, "esri-key")
+    const ids = style.layers.map((layer) => layer.id)
 
-    expect(style.layers.map((layer) => layer.id)).toEqual([
-      "background",
-      "satellite",
-      "boundary_state",
-      "boundary_country_inner",
-      "watername_ocean",
-      "place_country_1",
-    ])
-  })
-
-  it("puts the imagery at the bottom when the CARTO style has no background", () => {
-    const style = buildSatelliteStyle({ ...cartoDark, layers: cartoDark.layers.slice(1) }, "k")
-
-    expect(style.layers[0]?.id).toBe("satellite")
+    expect(ids.slice(0, 2)).toEqual(["background", "satellite"])
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "boundary_state",
+        "boundary_country_z0-4",
+        "boundary_country_z5-",
+        "place_country_major",
+        "place_city",
+        "water_name",
+        "water_name_sea",
+      ]),
+    )
+    expect(
+      style.layers
+        .slice(2)
+        .every(
+          (layer) =>
+            "source-layer" in layer &&
+            ["place", "water_name", "boundary"].includes(layer["source-layer"] ?? ""),
+        ),
+    ).toBe(true)
   })
 
   it("sends the key with every imagery tile and credits Esri", () => {
-    const source = buildSatelliteStyle(cartoDark, "a b&c").sources.satellite
+    const source = buildSatelliteStyle(darkStyle, "a b&c").sources.satellite
 
     expect(source).toMatchObject({
       type: "raster",
@@ -75,16 +46,16 @@ describe("buildSatelliteStyle", () => {
     expect(source).toHaveProperty("attribution", expect.stringContaining("Powered by"))
   })
 
-  it("keeps the CARTO sources and glyphs that the labels need", () => {
-    const style = buildSatelliteStyle(cartoDark, "k")
+  it("keeps the OpenFreeMap sources and glyphs that the labels need", () => {
+    const style = buildSatelliteStyle(darkStyle, "k")
 
-    expect(style.sources.protomaps).toEqual(cartoDark.sources.protomaps)
-    expect(style.glyphs).toBe(cartoDark.glyphs)
+    expect(style.sources.openmaptiles).toEqual(darkStyle.sources.openmaptiles)
+    expect(style.glyphs).toBe(darkStyle.glyphs)
   })
 
   it("lightens the borders so they read on imagery", () => {
-    const style = buildSatelliteStyle(cartoDark, "k")
-    const border = style.layers.find((layer) => layer.id === "boundary_country_inner")
+    const style = buildSatelliteStyle(darkStyle, "k")
+    const border = style.layers.find((layer) => layer.id === "boundary_country_z0-4")
 
     expect(border).toHaveProperty(["paint", "line-color"], "rgba(255, 255, 255, 0.55)")
   })

@@ -352,15 +352,6 @@ class MapSettingsView(msgspec.Struct, rename="camel"):
             )
         ),
     ]
-    carto_api_key: Annotated[
-        str | None,
-        msgspec.Meta(
-            description=(
-                "The CARTO basemap key from MAP_CARTO_API_KEY, or null. It is no secret, since the browser sends "
-                "it with every map tile request."
-            )
-        ),
-    ]
     esri_api_key: Annotated[
         str | None,
         msgspec.Meta(

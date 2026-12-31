@@ -280,7 +280,7 @@ function GeoMapInner({
     mapStyle,
     mapPalette,
     traffic,
-    transformRequest,
+    satelliteActive,
     satelliteAvailable,
     satelliteFailed,
     ready: mapReady,
@@ -1192,7 +1192,7 @@ function GeoMapInner({
         ref={mapResizeRef}
         data-geo-map=""
         data-phone-side={phoneSide ? "" : undefined}
-        data-satellite={typeof mapStyle === "string" ? undefined : ""}
+        data-satellite={satelliteActive ? "" : undefined}
         className="h-full w-full relative"
       >
         <Map
@@ -1209,7 +1209,6 @@ function GeoMapInner({
           onMoveStart={onMoveStart}
           onClick={onClick}
           mapStyle={mapStyle}
-          transformRequest={transformRequest}
           projection={projection}
           renderWorldCopies={projection === "mercator"}
           interactiveLayerIds={interactiveLayerIds}
@@ -1226,7 +1225,7 @@ function GeoMapInner({
             key={isMobile && !phoneSide ? "line" : phoneSide ? "side" : "pill"}
             compact={!isMobile || phoneSide}
             startCollapsed={phoneSide}
-            foldEsriCredit={(isMobile || phoneSide) && typeof mapStyle !== "string"}
+            foldEsriCredit={(isMobile || phoneSide) && satelliteActive}
           />
 
           {geojson && activeLayer !== "banned" && (

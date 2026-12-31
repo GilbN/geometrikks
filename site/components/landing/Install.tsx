@@ -6,7 +6,7 @@ const quickstart = (
 curl -LO https://raw.githubusercontent.com/GilbN/geometrikks/main/docker-compose.yml
 curl -Lo .env https://raw.githubusercontent.com/GilbN/geometrikks/main/.env.example
 $EDITOR .env      `}
-    <span className="c"># set APP_ADMIN_PASSWORD, DB_PASSWORD and the MaxMind and CARTO keys</span>
+    <span className="c"># set APP_ADMIN_PASSWORD, DB_PASSWORD and your GeoIP settings</span>
     {`
                   `}
     <span className="c"># add ACCESS_LOG_DIR, the folder your proxy writes its logs to</span>
@@ -39,8 +39,7 @@ export function Install() {
                 weekly. You never touch .mmdb files.
               </li>
               <li>
-                <b>A free CARTO key.</b> The basemap comes from CARTO, and their terms want a key per deployment. The
-                map loads without one today, but CARTO may refuse keyless tiles at any time.
+                <b>Browser access to map tiles.</b> Check the <a href="/docs/get-started/geolite2/">map settings</a> for your version.
               </li>
               <li>
                 <b>A log file, or Loki.</b> Not stdout. Traefik and Caddy need one directive to write a file.
@@ -75,7 +74,7 @@ export function Install() {
         </p>
         <p className={styles.links}>
           <a href="/docs/get-started/quickstart/">Quickstart</a>
-          <a href="/docs/get-started/geolite2/">GeoLite2 and the CARTO key</a>
+          <a href="/docs/get-started/geolite2/">GeoIP and map tiles</a>
           <a href="/docs/sources/proxy-setup/">Behind a CDN or tunnel</a>
           <a href="/docs/get-started/upgrading/">Upgrading</a>
         </p>

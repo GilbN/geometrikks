@@ -5,7 +5,7 @@ description: Explore traffic on the map, follow live requests and set the locati
 
 The map shows requests that GeoMetrikks can locate in the selected time range. If the GeoIP City record lacks coordinates or country information, the request can still appear in Access Logs. If the City database has no record for the address, GeoMetrikks skips the access log entry.
 
-You need your own key for the CARTO basemap. See [GeoIP and the CARTO key](../get-started/geolite2.mdx#carto-basemap-key).
+[OpenFreeMap](../get-started/geolite2.mdx#map-tiles) supplies the basemap. You do not need an API key. To match the basemap to your theme, turn on **Tint maps** in [Appearance](./app-tour.mdx#appearance).
 
 <Screenshot scene="map" />
 
@@ -31,7 +31,7 @@ The map uses a flat Mercator projection by default. Turn on **Globe** to rotate 
 
 To use **Satellite**, configure an [Esri satellite key](../get-started/geolite2.mdx#esri-satellite-key). Without a key, the switch is disabled and reads "no key". If the imagery fails to load, the switch reads "failed" and the street map remains visible.
 
-Satellite shows Esri World Imagery beneath CARTO's country borders and place names. It works on the flat map and the globe. The heatmap, markers and live routes remain visible above the imagery.
+Satellite shows Esri World Imagery beneath country borders and place names from OpenFreeMap. It works on the flat map and the globe. The heatmap, markers and live routes remain visible above the imagery.
 
 <Screenshot scene="satellite" />
 

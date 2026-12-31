@@ -179,12 +179,11 @@ export async function installRoutes(
   opts: RouteOptions = {},
 ): Promise<string[]> {
   const appOrigin = new URL(plan.baseUrl).origin
-  /** The app and the CARTO basemap; anything else the page asks for is refused and reported. */
   const allowed = (url: URL) =>
     url.origin === appOrigin ||
     url.protocol === "data:" ||
     url.protocol === "blob:" ||
-    /(^|\.)cartocdn\.com$/i.test(url.hostname) ||
+    url.origin === "https://tiles.openfreemap.org" ||
     (opts.esri === true && url.hostname === ESRI_TILE_HOST)
   const refused: string[] = []
   await context.route(

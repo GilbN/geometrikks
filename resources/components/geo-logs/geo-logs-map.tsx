@@ -53,7 +53,7 @@ const INITIAL_VIEW_STATE = {
 export default function GeoLogsMap() {
   const mapRef = useRef<MapRef>(null)
   const mapResizeRef = useMapResize(mapRef)
-  const { mapStyle, mapPalette, traffic, transformRequest, ready: mapReady } = useMapStyle()
+  const { mapStyle, mapPalette, traffic, ready: mapReady } = useMapStyle()
   const { failure: mapFailure, onError: onMapError } = useMapStartFailure()
   const {
     data: geojson,
@@ -192,7 +192,6 @@ export default function GeoLogsMap() {
             onLoad={fitOnce}
             onError={onMapError}
             mapStyle={mapStyle}
-            transformRequest={transformRequest}
             interactiveLayerIds={TRAFFIC_TARGETS}
             cursor="pointer"
             attributionControl={false}

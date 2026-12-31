@@ -68,7 +68,6 @@ async def read_settings(
             server_latitude=self_location.latitude if self_location else None,
             server_longitude=self_location.longitude if self_location else None,
             server_location_source=self_location.source if self_location else None,
-            carto_api_key=s.map.carto_api_key or None,
             esri_api_key=s.map.esri_api_key or None,
             default_view=(
                 DefaultMapView(

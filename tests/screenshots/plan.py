@@ -86,7 +86,7 @@ SCENES: tuple[Scene, ...] = (
     Scene(
         id="satellite",
         title="Satellite map",
-        alt="The map's Satellite view, with request markers over Esri World Imagery and CARTO's borders and place names.",
+        alt="Request markers, country borders and place names over Esri World Imagery.",
         path="/map",
         viewports=("desktop", "phone"),
     ),

@@ -40,7 +40,6 @@ config = RunConfig(
     machine_password="machine-secret",
     city_db=Path("/geo/GeoLite2-City.mmdb"),
     asn_db=Path("/geo/GeoLite2-ASN.mmdb"),
-    carto_key="carto-secret",
     live_dir=Path("/x"),
 )
 
@@ -51,7 +50,6 @@ GOOD_FACTS = Facts(
     docker_ok=True,
     city_db_exists=True,
     asn_db_exists=True,
-    carto_key_set=True,
     esri_key_needed=True,
     esri_key_set=True,
     site_deps_installed=True,
@@ -108,7 +106,6 @@ def test_app_env_points_every_setting_at_the_run() -> None:
     )
     assert env["CROWDSEC_BOUNCER_API_KEY"] == "bouncer-secret"
     assert env["CROWDSEC_MACHINE_PASSWORD"] == "machine-secret"
-    assert env["MAP_CARTO_API_KEY"] == "carto-secret"
     assert env["MAP_ESRI_API_KEY"] == "screenshot-placeholder"
     assert env["GEOIP_DB_PATH"] == "/geo/GeoLite2-City.mmdb" and env["GEOIP_ASN_DB_PATH"] == "/geo/GeoLite2-ASN.mmdb"
     assert env["APP_AUTH_DISABLED"] == "false" and env["VITE_DEV_MODE"] == "false"
@@ -147,7 +144,6 @@ def test_redacted_hides_secrets() -> None:
 def test_scrub_keeps_inputs_and_removes_settings() -> None:
     environ = {
         "PATH": "/bin",
-        "MAP_CARTO_API_KEY": "c",
         "MAP_ESRI_API_KEY": "e",
         "SHOTS_PG_ADMIN_URL": "postgresql://a",
         "DB_HOST": "x",
@@ -156,14 +152,14 @@ def test_scrub_keeps_inputs_and_removes_settings() -> None:
         "GEOMETRIKKS_ENV_FILE": ".env",
         "CI": "",
     }
-    assert scrub_process_env(environ) == ShotInputs(carto_key="c", pg_admin_url="postgresql://a", esri_key="e")
+    assert scrub_process_env(environ) == ShotInputs(pg_admin_url="postgresql://a", esri_key="e")
     assert environ == {"PATH": "/bin", "SHOTS_PG_ADMIN_URL": "postgresql://a", "GEOMETRIKKS_ENV_FILE": "", "CI": ""}
 
 
 def test_scrub_removes_proxies_and_lowercase_settings() -> None:
     environ = {"PATH": "/bin", "crowdsec_lapi_url": "http://192.168.1.34:8081", "Db_Host": "x"}
     environ |= {name: "http://proxy" for name in PROXY_NAMES} | {name.lower(): "http://proxy" for name in PROXY_NAMES}
-    assert scrub_process_env(environ) == ShotInputs(carto_key=None, pg_admin_url=None)
+    assert scrub_process_env(environ) == ShotInputs(pg_admin_url=None)
     assert environ == {"PATH": "/bin", "GEOMETRIKKS_ENV_FILE": ""}
 
 
@@ -212,18 +208,18 @@ def test_entry_point_scrubs_hostile_settings(tmp_path: Path) -> None:
         "DB_DATABASE": "hostile_db",
         "CROWDSEC_LAPI_URL": "http://192.168.1.34:8081",
         "CROWDSEC_MACHINE_PASSWORD": "real",
-        "MAP_CARTO_API_KEY": "carto-from-env",
+        "MAP_ESRI_API_KEY": "esri-from-env",
     }
     probe = (
         "import os, json, tests.screenshots.__main__ as entry; "
         "from geometrikks.config.settings import CrowdSecSettings, DatabaseSettings; "
-        "print(json.dumps([entry.INPUTS.carto_key, DatabaseSettings().database, CrowdSecSettings().lapi_url, "
+        "print(json.dumps([entry.INPUTS.esri_key, DatabaseSettings().database, CrowdSecSettings().lapi_url, "
         "sorted(k for k in os.environ if k.startswith(('DB_', 'CROWDSEC_', 'MAP_')))]))"
     )
     out = subprocess.run(
         [sys.executable, "-c", probe], env=environ, cwd=REPO_ROOT, capture_output=True, text=True, check=True
     )
-    assert json.loads(out.stdout) == ["carto-from-env", "geometrikks", None, []]
+    assert json.loads(out.stdout) == ["esri-from-env", "geometrikks", None, []]
 
 
 @pytest.mark.parametrize(
@@ -236,7 +232,6 @@ def test_entry_point_scrubs_hostile_settings(tmp_path: Path) -> None:
         ({"ledger_exists": True}, "--cleanup"),
         ({"database_exists": True}, "geometrikks_screenshots"),
         ({"database_reachable": False}, "does not answer"),
-        ({"carto_key_set": False}, "MAP_CARTO_API_KEY"),
         ({"esri_key_set": False}, "MAP_ESRI_API_KEY"),
         ({"vite_dev_running": True}, "public/hot"),
         ({"city_db_exists": False}, "--city-db"),

@@ -1,3 +1,5 @@
+import { mapColors } from "../../resources/themes/basemap"
+import { findMap } from "./find-map"
 import { expect, test } from "@playwright/test"
 import { login } from "./login"
 import { THEME_STORAGE_KEYS, VISION_OPTIONS } from "../../resources/lib/theme"
@@ -29,7 +31,7 @@ for (const vision of VISION_OPTIONS) {
       settings.map.serverLongitude = 10.75
       await route.fulfill({ json: settings })
     })
-    await page.route("**/gl/*/style.json*", (route) =>
+    await page.route("**/static/basemaps/*.json*", (route) =>
       route.fulfill({
         json: {
           version: 8,
@@ -76,3 +78,35 @@ for (const vision of VISION_OPTIONS) {
     await expect.poll(() => row.innerText()).not.toBe(latest)
   })
 }
+
+test("The map tint follows the saved themes independently of traffic colors", async ({ page }) => {
+  await login(page)
+  await page.emulateMedia({ colorScheme: "dark" })
+  await page.goto("/settings/appearance")
+  await page.getByRole("radio", { name: "System", exact: true }).click()
+  await page.getByRole("button", { name: "Moss", exact: true }).click()
+  await page.getByRole("button", { name: "Forge light theme", exact: true }).click()
+  const tint = page.getByRole("switch", { name: "Tint maps" })
+  await expect(tint).not.toBeChecked()
+  await tint.click()
+  await page.reload()
+  await expect(tint).toBeChecked()
+  await expect(page.getByRole("switch", { name: "Use theme colors" })).not.toBeChecked()
+  await page.route("**/static/basemaps/*.json*", (route) =>
+    route.fulfill({
+      json: {
+        version: 8,
+        sources: {},
+        layers: [{ id: "background", type: "background", paint: { "background-color": "#000" } }],
+      },
+    }),
+  )
+  await page.goto("/map")
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible()
+  await findMap(page)
+  const land = () =>
+    page.evaluate(() => window.__shotsMap.getPaintProperty("background", "background-color"))
+  await expect.poll(land).toBe(mapColors.moss.dark.land)
+  await page.emulateMedia({ colorScheme: "light" })
+  await expect.poll(land).toBe(mapColors.forge.light.land)
+})

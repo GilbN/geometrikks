@@ -6,7 +6,6 @@ description: Run GeoMetrikks with Docker Compose and check that your first reque
 ## Before you start
 
 - Install Docker with the Compose plugin on an `amd64` or `arm64` machine.
-- Get a [CARTO key](./geolite2.mdx#carto-basemap-key) for map tiles.
 - If you use log files, make sure the machine can read your proxy's log directory. If you already send logs to [Grafana Loki](../sources/loki.mdx), GeoMetrikks can read them there.
 
 ### Choose a GeoIP provider
@@ -37,7 +36,6 @@ Open `.env` in a text editor. Set these values before the first start.
 - Set `APP_ADMIN_PASSWORD` to a password for the web interface. The default username is `admin`.
 - In `DB_PASSWORD`, replace `geopass` with a new database password. Both containers use this password.
 - Uncomment `GEOIP_PROVIDER=ip2location`. The GeoIP feed and GitHub see the update requests. Visitor IP lookups stay on your server. For MaxMind, leave the provider unset and enter [both credentials](./geolite2.mdx#maxmind-geolite2).
-- Set `MAP_CARTO_API_KEY` to your CARTO basemap key.
 - In `LOGPARSER_SERVER_NAME`, replace `my-server` with a name you will recognize in Access Logs and Geo Logs.
 
 GeoMetrikks cannot start with an empty `APP_ADMIN_PASSWORD` unless you configure [OpenID Connect](../features/authentication/oidc.mdx) or [disable login](../features/authentication/index.mdx#turning-the-login-off) with `APP_AUTH_DISABLED=true`.

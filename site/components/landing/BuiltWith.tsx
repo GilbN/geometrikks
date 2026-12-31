@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
 import {
-  siCarto,
   siEsri,
   siMaplibre,
+  siOpenstreetmap,
   siPostgresql,
   siPython,
   siReact,
@@ -28,7 +28,7 @@ const items = [
   { name: "shadcn/ui", role: "components on Base UI", href: "https://ui.shadcn.com", icon: siShadcnui },
   { name: "Tailwind CSS", role: "styling", href: "https://tailwindcss.com", icon: siTailwindcss },
   { name: "MapLibre GL JS", role: "the map, flat and globe", href: "https://maplibre.org", icon: siMaplibre },
-  { name: "CARTO", role: "basemap tiles on OpenStreetMap data", href: "https://carto.com/basemaps", icon: siCarto },
+  { name: "OpenStreetMap", role: "map data", href: "https://www.openstreetmap.org/", icon: siOpenstreetmap },
   { name: "Esri", role: "World Imagery for the Satellite view", href: "https://www.esri.com", icon: siEsri },
 ];
 
