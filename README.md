@@ -38,7 +38,7 @@ $EDITOR .env      # set APP_ADMIN_PASSWORD, DB_PASSWORD and LOGPARSER_SERVER_NAM
 docker compose up -d
 ```
 
-Open http://localhost:8000 and log in with `APP_ADMIN_USER` / `APP_ADMIN_PASSWORD`.
+Open [GeoMetrikks](http://localhost:8000) and log in as `admin` with the password you set in `APP_ADMIN_PASSWORD`.
 The [Quickstart](https://geometrikks.dev/docs/get-started/quickstart/) covers GeoIP setup, log paths and image tags.
 
 ## Integrations
