@@ -39,7 +39,6 @@ class Feed:
         self.tag = f"{spec.provider}-2026.12.15.1"
         self.manifest: dict[str, Any] = {"schema": 1, "provider": spec.provider, "tag": self.tag}
         self.manifest_url = f"{releases.FEED}/{spec.provider}/manifest-v1.json"
-        monkeypatch.setitem(geoip.RELEASE_PROVIDERS, spec.provider, spec)
         client = httpx2.Client
         monkeypatch.setattr(httpx2, "Client", lambda **kwargs: client(transport=httpx2.MockTransport(self.respond), **kwargs))
         self.settings = Settings(geoip=GeoIPSettings(
@@ -113,6 +112,9 @@ async def test_startup_refresh_and_notice_repair(feed: Feed):
     app.state.settings = settings = feed.settings
     db = settings.geoip
     spec = feed.spec
+    db.source = None
+    db.account_id = None
+    db.license_key = None
     async with geoip_lifespan(app):
         feed.check_requests(spec.city.asset, spec.asn.asset)
         health = build_health_response(app, settings, None, db_reachable=True)
@@ -206,14 +208,43 @@ async def test_reject_redirect_before_following_or_logging_it(feed: Feed, url, c
     assert "private" not in str(result.errors) + str(logs) + caplog.text
 
 
+@pytest.mark.parametrize("runtime", ["host", "container"])
+def test_maxmind_default_source(monkeypatch, runtime):
+    monkeypatch.delenv("GEOIP_DB_PATH", raising=False)
+    db = Settings(runtime=runtime).geoip
+    assert db.effective_source == "releases"
+    for name, path in (("GEOIP_DB_PATH", db.db_path), ("GEOIP_ASN_DB_PATH", db.asn_db_path)):
+        with monkeypatch.context() as env:
+            env.setenv(name, str(Path("data/geoip") / path.name))
+            assert Settings(runtime=runtime, geoip=GeoIPSettings()).geoip.effective_source == "local"
+            env.setenv("MAXMINDDB_USER_ID", "test")
+            env.setenv("MAXMINDDB_LICENSE_KEY", "fake")
+            assert Settings(runtime=runtime).geoip.effective_source == "direct"
+
+
+async def test_partial_maxmind_credentials_warn_without_exposing_the_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("GEOIP_DB_PATH", raising=False)
+    feed = Feed(geoip.MAXMIND, tmp_path, monkeypatch)
+    feed.settings.geoip.source = None
+    feed.settings.geoip.account_id = None
+    app = Litestar(route_handlers=[])
+    app.state.settings = feed.settings
+    with capture_logs() as logs:
+        async with geoip_lifespan(app):
+            feed.check_requests(feed.spec.city.asset, feed.spec.asn.asset)
+    [warning] = [log for log in logs if log["event"] == "maxmind_credentials_incomplete"]
+    assert warning["missing"] == "MAXMINDDB_USER_ID" and warning["source"] == "releases"
+    assert "private" not in str(logs)
+
+
 async def test_source_selection_and_custom_targets(monkeypatch, tmp_path):
     monkeypatch.delenv("GEOIP_DB_PATH", raising=False)
-    assert GeoIPSettings().effective_source == "local"
-    assert GeoIPSettings(account_id="partial").effective_source == "local"
+    assert GeoIPSettings(account_id="partial").effective_source == "releases"
     assert GeoIPSettings(account_id="test", license_key="fake").effective_source == "direct"
     assert GeoIPSettings(provider="ip2location", locales=["de"]).locales == ["de", "en"]
-    with pytest.raises(ValidationError, match="GEOIP_SOURCE"):
-        GeoIPSettings(provider="maxmind", source="releases")
+    assert GeoIPSettings(account_id="", license_key="").effective_source == "releases"
+    mirror = GeoIPSettings(provider="maxmind", source="releases", account_id="test", license_key="fake")
+    assert mirror.effective_source == "releases" and not downloader.has_credentials(mirror)
     with pytest.raises(ValidationError, match="GEOIP_SOURCE"):
         GeoIPSettings(provider="ip2location", source="direct")
     with pytest.raises(ValidationError, match="GEOIP_SOURCE"):
@@ -223,7 +254,10 @@ async def test_source_selection_and_custom_targets(monkeypatch, tmp_path):
     with pytest.raises(ValidationError, match="same file"):
         Settings(geoip=GeoIPSettings(db_path=tmp_path / "db", asn_db_path=tmp_path / "db"))
     for spec in (geoip.MAXMIND, geoip.IP2LOCATION):
-        monkeypatch.setitem(geoip.RELEASE_PROVIDERS, spec.provider, spec)
+        with pytest.raises(ValidationError, match="GEOIP_DB_PATH"):
+            Settings(geoip=GeoIPSettings(provider=spec.provider, source="releases", db_path=tmp_path / "custom"))
+        with pytest.raises(ValidationError, match="GEOIP_ASN_DB_PATH"):
+            Settings(geoip=GeoIPSettings(provider=spec.provider, source="releases", asn_db_path=tmp_path / "custom"))
         db = Settings(runtime="container", geoip=GeoIPSettings(
             provider=spec.provider, source="releases", db_path=Path("/app/data/geoip") / spec.city.filename,
         )).geoip

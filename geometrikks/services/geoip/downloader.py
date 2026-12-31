@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING
 
 import httpx2
 
-from geometrikks.lib.geoip import ASN_DATABASE_TYPE, CITY_DATABASE_TYPE, same_target
+from geometrikks.lib.geoip import (
+    ASN_DATABASE_TYPE,
+    CITY_DATABASE_TYPE,
+    GEOIP_DOCS_URL,
+    same_target,
+)
 from geometrikks.lib.utils import GeoIPInfoView, geoip_info
 from geometrikks.server.logging import get_logger
 from geometrikks.services.geoip.releases import refresh_releases
@@ -219,9 +224,8 @@ async def ensure_geoip_database(
             return True
         logger.warning(
             "No usable GeoLite2 database at %s and no MaxMind credentials configured. "
-            "Set MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY (free account: "
-            "https://www.maxmind.com/en/geolite2/signup) to enable geo lookups. "
-            "Starting in geo-degraded mode.",
+            "For direct downloads, set MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY. "
+            f"For downloads without an account, see {GEOIP_DOCS_URL}",
             settings.db_path,
         )
         return False
@@ -278,8 +282,8 @@ async def ensure_asn_database(
                 )
             return True
         logger.warning(
-            "No usable GeoLite2-ASN database at %s and no MaxMind credentials "
-            "configured to download one.",
+            "No usable GeoLite2-ASN database at %s. For download options, "
+            f"see {GEOIP_DOCS_URL}",
             settings.asn_db_path,
         )
         return False

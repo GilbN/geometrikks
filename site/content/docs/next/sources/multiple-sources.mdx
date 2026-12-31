@@ -31,8 +31,10 @@ Each agent has these requirements and limits.
 
 1. Use the same image tag as the head.
 2. Set `APP_MODE=agent` and give the agent a unique `APP_INSTANCE_NAME`.
-3. Supply credentials for the shared database and select a GeoIP provider.
+3. Supply credentials for the shared database.
 4. Mount the agent's log directory and GeoIP volume.
+
+By default, each agent downloads [MaxMind GeoLite2](../get-started/geolite2.mdx#maxmind-geolite2) from GitHub Releases. Downloading or using GeoLite2 means you accept the [MaxMind GeoLite EULA](https://www.maxmind.com/en/geolite/eula). If another process updates the files, set `GEOIP_SOURCE=local` on the agent.
 
 The example configures an agent named `edge-01`.
 
@@ -50,7 +52,6 @@ services:
       DB_USER: geouser
       DB_PASSWORD: ${DB_PASSWORD}
       DB_DATABASE: geometrikks
-      GEOIP_PROVIDER: ip2location
       LOGPARSER_LOG_PATHS: '["/var/log/access/access.log"]'
       LOGPARSER_SERVER_NAME: edge-01
     volumes:

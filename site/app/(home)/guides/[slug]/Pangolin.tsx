@@ -70,7 +70,7 @@ curl -LO https://raw.githubusercontent.com/GilbN/geometrikks/main/docker-compose
 curl -Lo .env https://raw.githubusercontent.com/GilbN/geometrikks/main/.env.example`}</pre>
       <p>
         In <code>/opt/geometrikks/.env</code>,{" "}
-        <a href="/docs/get-started/quickstart/#fill-in-env">set the passwords, keys and server name</a>.
+        <a href="/docs/get-started/quickstart/#fill-in-env">set the passwords and server name</a>.
         Return here before you start the containers. Add this line to mount the log directory read-only.
       </p>
       <pre className="block">ACCESS_LOG_DIR=/opt/pangolin/config/traefik/logs</pre>

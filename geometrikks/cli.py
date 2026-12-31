@@ -105,6 +105,13 @@ def import_logs_command(
     )
 
 
+def _missing_release_database(geoip: GeoIPSettings, edition: str, path: Path) -> click.ClickException:
+    return click.ClickException(
+        f"No usable {geoip.definition.label} {edition} database at {path}. "
+        "Start the app to download it. If the download fails, check access to the GeoIP feed and GitHub Releases."
+    )
+
+
 def _open_import_readers(geoip: GeoIPSettings) -> tuple[Reader, Reader | None]:
     from geometrikks.lib.geoip import CITY_DATABASE_TYPE
     from geometrikks.services.ingestion.service import (
@@ -121,7 +128,9 @@ def _open_import_readers(geoip: GeoIPSettings) -> tuple[Reader, Reader | None]:
         wrong_type_event="geoip_city_database_wrong_type",
     )
     if reader is None:
-        if geoip.provider != "maxmind" or geoip.source is not None:
+        if geoip.effective_source == "releases":
+            raise _missing_release_database(geoip, "City", geoip.db_path)
+        if geoip.source is not None:
             raise click.ClickException(
                 f"No usable {geoip.definition.label} City database at {geoip.db_path}. "
                 f"Check GEOIP_DB_PATH and the {geoip.effective_source} source."
@@ -1007,7 +1016,9 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
     settings = get_settings()
     reader = open_asn_reader(settings.geoip.asn_db_path, provider=settings.geoip.provider, wrong_type_event="geoip_asn_database_wrong_type")
     if reader is None:
-        if settings.geoip.provider != "maxmind" or settings.geoip.source is not None:
+        if settings.geoip.effective_source == "releases":
+            raise _missing_release_database(settings.geoip, "ASN", settings.geoip.asn_db_path)
+        if settings.geoip.source is not None:
             raise click.ClickException(
                 f"No usable {settings.geoip.definition.label} ASN database at {settings.geoip.asn_db_path}. "
                 f"Check GEOIP_ASN_DB_PATH and the {settings.geoip.effective_source} source."

@@ -10,12 +10,12 @@ description: Run GeoMetrikks with Docker Compose and check that your first reque
 
 ### Choose a GeoIP provider
 
-Compare [IP2Location and MaxMind](./geolite2.mdx) before you configure downloads.
+GeoMetrikks downloads MaxMind GeoLite2 from GitHub Releases by default. By downloading or using GeoLite2, you agree to the [MaxMind GeoLite EULA](https://www.maxmind.com/en/geolite/eula). The [GeoIP feed and GitHub](./geolite2.mdx#github-releases) see update requests. Visitor IP lookups stay on your server.
 
 | Provider | Automatic downloads | [Accuracy radius](../features/map.mdx#accuracy-radius) |
 | --- | --- | --- |
 | IP2Location | No account needed | A marker without a circle. The uncertainty is unknown. |
-| MaxMind (default) | Free account and license key | A circle when the database supplies a radius. |
+| MaxMind (default) | GitHub Releases without an account, or direct downloads with a MaxMind key | A circle when the database supplies a radius. |
 
 ## Download the Compose file and the settings
 
@@ -31,12 +31,13 @@ Run the remaining commands from the `geometrikks` directory.
 
 ## Fill in .env
 
-Open `.env` in a text editor. Set these values before the first start.
+Open `.env` and edit the three settings at the top.
 
 - Set `APP_ADMIN_PASSWORD` to a password for the web interface. The default username is `admin`.
 - In `DB_PASSWORD`, replace `geopass` with a new database password. Both containers use this password.
-- Uncomment `GEOIP_PROVIDER=ip2location`. The GeoIP feed and GitHub see the update requests. Visitor IP lookups stay on your server. For MaxMind, leave the provider unset and enter [both credentials](./geolite2.mdx#maxmind-geolite2).
 - In `LOGPARSER_SERVER_NAME`, replace `my-server` with a name you will recognize in Access Logs and Geo Logs.
+
+For MaxMind without an account, leave the GeoIP section unchanged. The [GeoIP guide](./geolite2.mdx) covers direct downloads, IP2Location and files you manage yourself.
 
 GeoMetrikks cannot start with an empty `APP_ADMIN_PASSWORD` unless you configure [OpenID Connect](../features/authentication/oidc.mdx) or [disable login](../features/authentication/index.mdx#turning-the-login-off) with `APP_AUTH_DISABLED=true`.
 
@@ -56,8 +57,8 @@ Follow the guide for your proxy to set up its access log.
 
 By default, GeoMetrikks reads `/var/log/nginx/access.log` on the host. If your proxy writes to a different file, change the paths in `.env`.
 
-1. If your log directory differs from `/var/log/nginx`, add `ACCESS_LOG_DIR` to `.env`. Use the directory path on the host.
-2. Set `LOGPARSER_LOG_PATHS` to the file path inside the app container. Compose mounts the log directory at `/var/log/access` with read-only access. Paths outside this directory do not point to the mounted files.
+1. If your log directory differs from `/var/log/nginx`, uncomment `ACCESS_LOG_DIR` and enter the directory path on the host.
+2. If the filename differs from `access.log`, uncomment `LOGPARSER_LOG_PATHS` and enter the path inside the container. Compose mounts the log directory at `/var/log/access` with read-only access.
 
 For example, if your proxy writes to `/opt/swag/log/nginx/proxy.log`, use these settings.
 
@@ -70,9 +71,9 @@ LOGPARSER_LOG_PATHS=/var/log/access/proxy.log
 
 If you use [Grafana Loki](../sources/loki.mdx#loki-only-or-loki-and-files), configure the following settings in `.env`.
 
-1. Set `LOKI_URL` to the Loki address that the app container can reach.
-2. Set `LOKI_QUERIES` to the stream selector for your access logs.
-3. If you use only Loki, remove `LOGPARSER_LOG_PATHS`. Keep it if you also want to read log files.
+1. Uncomment `LOKI_URL` and enter the Loki address that the app container can reach.
+2. Uncomment `LOKI_QUERIES` and enter the stream selector for your access logs.
+3. To read files as well, uncomment `LOGPARSER_LOG_PATHS` and set the file path.
 
 ## Start it
 
@@ -83,7 +84,7 @@ docker compose up -d
 ```
 
 1. Open `http://localhost:8000` in a browser. If you installed GeoMetrikks on another machine, use that machine's address with port `8000`.
-2. Log in with `APP_ADMIN_USER` and `APP_ADMIN_PASSWORD` from `.env`.
+2. Log in as `admin` with the password you set in `APP_ADMIN_PASSWORD`.
 
 If the City database is unavailable, [check the GeoIP source](./geolite2.mdx#geo-degraded-mode). Access log collection waits for City. A missing ASN file only affects network details.
 
