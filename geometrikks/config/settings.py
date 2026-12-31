@@ -301,17 +301,18 @@ class GeoIPSettings(BaseSettings):
 
     provider: Provider = Field(
         default="maxmind",
-        description="Provider for both City and ASN. Set ip2location for public downloads without credentials.",
+        description="Choose maxmind or ip2location for both City and ASN.",
     )
     source: Source | None = Field(
         default=None,
         description=(
-            "Use local for files you manage. IP2Location defaults to releases. MaxMind defaults to direct "
-            "with both credentials and local otherwise. Explicit direct requires MaxMind credentials."
+            "Both providers default to releases (GitHub Releases). Use local to disable downloads. "
+            "With no source set, MaxMind uses direct if you supply both credentials. "
+            "Otherwise, setting either MaxMind database path selects local. "
+            "Releases require the default paths. Downloading or using GeoLite2 means you accept the MaxMind GeoLite EULA."
         ),
     )
-    _definition: ProviderSpec = PrivateAttr()
-    _configured_paths: tuple[Path, Path] = PrivateAttr()
+    _configured_paths: tuple[Path | None, Path | None] = PrivateAttr()
 
     db_path: Path = Field(
         default=Path("data/geoip/GeoLite2-City.mmdb"),
@@ -324,12 +325,12 @@ class GeoIPSettings(BaseSettings):
     account_id: str | None = Field(
         default=None,
         validation_alias="MAXMINDDB_USER_ID",
-        description="MaxMind account ID for GeoLite2 auto-download",
+        description="MaxMind account ID for direct GeoLite2 downloads",
     )
     license_key: SecretStr | None = Field(
         default=None,
         validation_alias="MAXMINDDB_LICENSE_KEY",
-        description="MaxMind license key for GeoLite2 auto-download",
+        description="MaxMind license key for direct GeoLite2 downloads",
     )
     refresh_days: int = Field(
         default=7,
@@ -352,7 +353,7 @@ class GeoIPSettings(BaseSettings):
 
     @property
     def definition(self) -> ProviderSpec:
-        return self._definition
+        return geoip_lib.PROVIDERS[self.provider]
 
     @property
     def has_maxmind_credentials(self) -> bool:
@@ -364,7 +365,9 @@ class GeoIPSettings(BaseSettings):
             return self.source
         if self.provider == "ip2location":
             return "releases"
-        return "direct" if self.has_maxmind_credentials else "local"
+        if self.has_maxmind_credentials:
+            return "direct"
+        return "local" if any(self._configured_paths) else "releases"
 
     @field_validator("provider", "source", mode="before")
     @classmethod
@@ -382,18 +385,13 @@ class GeoIPSettings(BaseSettings):
 
     @model_validator(mode="after")
     def resolve_db_paths(self) -> "GeoIPSettings":
-        if self.effective_source == "releases":
-            if self.provider not in geoip_lib.RELEASE_PROVIDERS:
-                raise ValueError(f"GEOIP_SOURCE=releases is unavailable for {self.provider}")
-            self._definition = geoip_lib.RELEASE_PROVIDERS[self.provider]
-        else:
-            self._definition = geoip_lib.PROVIDERS[self.provider]
         if self.source == "direct" and (self.provider != "maxmind" or not self.has_maxmind_credentials):
             raise ValueError("GEOIP_SOURCE=direct requires MaxMind and both MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY")
         if not hasattr(self, "_configured_paths"):
+            # Path resolution adds both names to model_fields_set, even when the user set neither.
             self._configured_paths = (
-                self.db_path if "db_path" in self.model_fields_set else Path("data/geoip", self.definition.city.filename),
-                self.asn_db_path if "asn_db_path" in self.model_fields_set else Path("data/geoip", self.definition.asn.filename),
+                self.db_path if "db_path" in self.model_fields_set else None,
+                self.asn_db_path if "asn_db_path" in self.model_fields_set else None,
             )
         if self.provider == "ip2location" and "en" not in self.locales:
             self.locales = [*self.locales, "en"]
@@ -405,7 +403,9 @@ class GeoIPSettings(BaseSettings):
         base = Path("/app") if container else root
         city, asn = self._configured_paths
         # Explicit relative MaxMind paths have always used the project root.
-        def resolve(path: Path, filename: str) -> Path:
+        def resolve(path: Path | None, filename: str) -> Path:
+            if path is None:
+                return base / "data/geoip" / filename
             if self.provider == "maxmind" and path != Path("data/geoip", filename):
                 return root / path
             return base / path

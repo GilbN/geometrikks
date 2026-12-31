@@ -34,7 +34,7 @@ from geometrikks.lib.advisories import (
     outdated_extensions_advisory,
     scheduled_jobs_failing_advisory,
 )
-from geometrikks.lib.geoip import ASN_DATABASE_TYPE, CITY_DATABASE_TYPE
+from geometrikks.lib.geoip import ASN_DATABASE_TYPE, CITY_DATABASE_TYPE, GEOIP_DOCS_URL
 from geometrikks.lib.utils import geoip_info
 from geometrikks.server import runtime
 from geometrikks.server.scheduler_tracking import failing_job_names
@@ -96,6 +96,7 @@ def _asn_missing_advisory(settings: Settings) -> Advisory:
         summary="No usable GeoLite2 ASN database is loaded, so requests are recorded without ASN data.",
         detail=next_step,
         remedy=remedy,
+        docs_url=GEOIP_DOCS_URL if remedy else None,
     )
 
 
@@ -200,6 +201,7 @@ def _stale_geoip_advisories(settings: Settings, reader_dates: ReaderDates | None
                 summary=summary,
                 detail=detail,
                 remedy="\n".join(remedy_lines),
+                docs_url=None if credentials_available else GEOIP_DOCS_URL,
             ))
             continue
         if credentials_available:
@@ -263,6 +265,7 @@ def _stale_geoip_advisories(settings: Settings, reader_dates: ReaderDates | None
                 ),
                 detail=detail,
                 remedy="MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY",
+                docs_url=GEOIP_DOCS_URL,
             ))
     return advisories
 

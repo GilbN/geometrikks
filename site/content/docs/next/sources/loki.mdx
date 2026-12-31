@@ -9,7 +9,7 @@ If Alloy, Promtail or another shipper sends logs to [Grafana Loki](https://grafa
 
 1. Check that the app container can reach `LOKI_URL`. The example uses `http://loki:3100` on a shared Docker network.
 2. Add the Loki address and one selector per proxy to `.env`.
-3. If you use only Loki, [remove the access log file setting](#loki-only-or-loki-and-files).
+3. Choose whether to [read files as well](#loki-only-or-loki-and-files).
 
 ```dotenv
 LOKI_URL=http://loki:3100
@@ -50,11 +50,11 @@ If you omit `LOKI_ERROR_LOG_SERVER_NAMES`, GeoMetrikks checks the access selecto
 
 Choose which access logs to read.
 
-- For Loki only, set `LOKI_QUERIES`. Comment out `LOGPARSER_LOG_PATHS` in `.env` and remove it from any Compose `environment:` block.
+- For Loki only, set `LOKI_QUERIES`. Leave `LOGPARSER_LOG_PATHS` commented out in `.env` and remove it from any Compose `environment:` block.
 - For Loki and files, set both `LOKI_QUERIES` and `LOGPARSER_LOG_PATHS`.
 - For Loki error logs only, set `LOKI_ERROR_LOG_QUERIES` without `LOKI_QUERIES`. This leaves access log files active. To stop reading access logs, set `LOGPARSER_ENABLED=false`.
 
-The supplied `.env.example` sets `LOGPARSER_LOG_PATHS` to the default file. If you keep this line, GeoMetrikks waits for `/var/log/access/access.log`. Settings > Status reports the missing file until it appears.
+If you copied an older `.env.example`, check for an active `LOGPARSER_LOG_PATHS` line. GeoMetrikks waits for that file even when Loki supplies access logs.
 
 The [configuration reference](../reference/configuration.mdx#loki) lists every Loki setting with its default.
 

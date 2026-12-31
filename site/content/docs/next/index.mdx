@@ -48,8 +48,8 @@ Use this table to check which services the server contacts. Only the full instan
 
 | Request | When | How to turn it off |
 | --- | --- | --- |
-| [IP2Location updates](./get-started/geolite2.mdx#ip2location) via `geoip.geometrikks.dev` and GitHub Releases | When IP2Location needs files or notices at startup, then on each refresh. | Set `GEOIP_SOURCE=local` and supply both files. |
-| MaxMind GeoLite2 City and ASN downloads<br />`download.maxmind.com` | At startup for missing, unreadable or outdated files, then every `GEOIP_REFRESH_DAYS` days (default 7). The same interval determines when a file is outdated. | Leave `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` unset. [Supply the files yourself](./get-started/geolite2.mdx#databases-you-download-yourself) to keep IP lookups working. |
+| [IP2Location and MaxMind updates](./get-started/geolite2.mdx#github-releases) via `geoip.geometrikks.dev` and GitHub Releases | By default for MaxMind. At startup if files or notices need an update, then on each refresh. | Set `GEOIP_SOURCE=local` and supply both files. |
+| Direct MaxMind GeoLite2 City and ASN downloads<br />`download.maxmind.com` | Only with a [MaxMind account ID and license key](./get-started/geolite2.mdx#download-directly-from-maxmind). At startup for missing, unreadable or outdated files, then every `GEOIP_REFRESH_DAYS` days (default 7). The same interval determines when a file is outdated. | Set `GEOIP_SOURCE=releases` for GitHub downloads or `GEOIP_SOURCE=local` to [supply the files yourself](./get-started/geolite2.mdx#databases-you-download-yourself). |
 | Public IP lookup for the server's map location<br />`api64.ipify.org` or `MAP_PUBLIC_IP_URL` | At startup, then every `MAP_SERVER_LOCATION_REFRESH_HOURS` hours (default 24). | Set `MAP_AUTO_DETECT_SERVER_LOCATION=false` or supply both `MAP_SERVER_LATITUDE` and `MAP_SERVER_LONGITUDE`. |
 | Update check<br />`api.github.com` | Every 12 hours. | Set `APP_UPDATE_CHECK=false`. |
 | [Spamhaus DROP lists](./features/drop-lists.mdx)<br />`www.spamhaus.org` | Every `DROP_REFRESH_HOURS` hours (default 24). | Set `DROP_ENABLED=false`. |

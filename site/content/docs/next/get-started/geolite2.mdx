@@ -3,12 +3,12 @@ title: GeoIP and map tiles
 description: Choose a GeoIP provider, check your databases and set up map tiles.
 ---
 
-Choose one provider for both the City and ASN databases. GeoMetrikks looks up visitor IP addresses on your server with either provider.
+By default, GeoMetrikks downloads MaxMind GeoLite2 City and ASN from GitHub Releases. No account is required. GeoMetrikks looks up visitor IP addresses on your server with either provider.
 
 | Provider | Automatic downloads | Accuracy radius |
 | --- | --- | --- |
 | [IP2Location DB11](https://lite.ip2location.com/database/db11-ip-country-region-city-latitude-longitude-zipcode-timezone) | GitHub Releases, no account or token | None. If the city is unknown, DB11 can return the coordinates of the country's capital. |
-| [MaxMind GeoLite2](https://dev.maxmind.com/geoip/docs/databases/city-and-country/) | [MaxMind account and license key](#maxmind-geolite2) | The City database can supply a radius in kilometres. |
+| [MaxMind GeoLite2](https://dev.maxmind.com/geoip/docs/databases/city-and-country/) | [GitHub Releases](#maxmind-geolite2) without an account, or direct downloads with a MaxMind account | The City database can supply a radius in kilometres. |
 
 The providers can place the same IP address in different cities. Neither identifies a street address.
 
@@ -16,36 +16,48 @@ An [accuracy radius of 25 km](../features/map.mdx#accuracy-radius) means the IP 
 
 To change providers, see [Switch providers](#switch-providers). If you manage the files yourself, go to [Databases you download yourself](#databases-you-download-yourself).
 
-## IP2Location
+## GitHub Releases
+
+Both providers offer downloads without an account through the [GeoIP feed](https://geoip.geometrikks.dev/). Each instance, including each agent, uses its own settings.
 
 Allow outbound connections to `geoip.geometrikks.dev`, `github.com`, `release-assets.githubusercontent.com` and `objects.githubusercontent.com`. These hosts see the update requests and your server's public IP address.
 
-In `.env`, uncomment this line.
+GeoMetrikks checks each archive and database against the provider's manifest. It stores the notices in `/app/data/geoip/notices`. Use the default database paths and a writable volume. GeoMetrikks ignores MaxMind credentials for GitHub downloads.
+
+## IP2Location
+
+For [IP2Location downloads](https://geoip.geometrikks.dev/ip2location/manifest-v1.json) from GitHub Releases, uncomment this line in `.env`. Leave `GEOIP_SOURCE` unset.
 
 ```bash
 GEOIP_PROVIDER=ip2location
 ```
 
-You can leave the MaxMind credentials blank. GeoMetrikks ignores them when you select IP2Location.
-
-GeoMetrikks reads the [IP2Location manifest](https://geoip.geometrikks.dev/ip2location/manifest-v1.json) from the [GeoIP feed](https://geoip.geometrikks.dev/). It downloads the archives from GitHub Releases. Before installation, GeoMetrikks checks each archive and database against the manifest. It stores the notices in `/app/data/geoip/notices`.
-
 [Check your setup](#check-your-setup).
 
 ## MaxMind GeoLite2
 
-GeoMetrikks selects MaxMind when you omit `GEOIP_PROVIDER`. To use the databases, you must accept the [GeoLite2 EULA](https://www.maxmind.com/en/geolite2/eula).
+By downloading or using GeoLite2, you agree to the [MaxMind GeoLite EULA](https://www.maxmind.com/en/geolite/eula). Use updates promptly. Stop using and delete old copies within 30 days of each MaxMind update.
+
+### Download without a MaxMind account
+
+In `.env`, keep the default GeoIP settings to use the [MaxMind feed](https://geoip.geometrikks.dev/maxmind/manifest-v1.json). GeoMetrikks downloads both databases at startup and checks for updates every 7 days.
+
+If you already have MaxMind credentials, set `GEOIP_SOURCE=releases` to use GitHub Releases instead. Remove any database path settings.
+
+[Check your setup](#check-your-setup).
+
+### Download directly from MaxMind
+
+With `GEOIP_SOURCE` unset, both credentials select direct downloads. If you supply only one credential, GeoMetrikks logs a warning and uses the same source as with no credentials. Set `GEOIP_SOURCE=direct` to make startup fail if either credential is missing.
 
 1. [Create a MaxMind account](https://www.maxmind.com/en/geolite2/signup).
 2. In your account, generate a license key.
-3. In `.env`, enter your account ID and license key.
+3. In `.env`, uncomment both lines below and enter your account ID and license key.
 
 ```bash
 MAXMINDDB_USER_ID=<your-account-id>
 MAXMINDDB_LICENSE_KEY=<your-license-key>
 ```
-
-By default, GeoMetrikks downloads directly from MaxMind only if you supply both credentials. If either credential is missing, GeoMetrikks reads local files. If you set `GEOIP_SOURCE=direct`, GeoMetrikks cannot start without both credentials.
 
 [Check your setup](#check-your-setup).
 
@@ -53,14 +65,18 @@ By default, GeoMetrikks downloads directly from MaxMind only if you supply both 
 
 A change of provider affects new lookups. GeoMetrikks keeps the stored place name for each existing geohash. Earlier observations keep their recorded accuracy radius.
 
-Before you switch, save your current settings and volume mounts. Keep the `geoip_data` volume. Each provider uses different filenames. For old MaxMind copies, check the [GeoLite2 EULA](https://www.maxmind.com/en/geolite2/eula).
+Before you switch, save your current settings and volume mounts. Keep the `geoip_data` volume. Each provider uses different filenames. Check the [MaxMind terms](#maxmind-geolite2) before you keep old GeoLite2 files.
+
+In `.env`, comment out the old `GEOIP_PROVIDER` and `GEOIP_SOURCE` lines before you select a new option. Keep only one active line for each setting.
 
 If you manage the databases yourself, follow the [local setup](#databases-you-download-yourself) for your new provider.
 
-For automatic downloads, remove `GEOIP_SOURCE` from `.env`. If you replaced the `geoip_data` mount with a local directory, restore the volume mount.
+For automatic downloads, restore the writable `geoip_data` mount if you replaced it with a local directory.
 
-- To use [IP2Location](#ip2location), remove `GEOIP_DB_PATH` and `GEOIP_ASN_DB_PATH`. GitHub Releases requires the default paths. Set `GEOIP_PROVIDER=ip2location`.
-- To return to [MaxMind](#maxmind-geolite2), remove `GEOIP_PROVIDER`. Restore your MaxMind paths and credentials.
+- For GitHub Releases, remove `GEOIP_DB_PATH` and `GEOIP_ASN_DB_PATH`. Follow the steps for [IP2Location](#ip2location) or [MaxMind](#download-without-a-maxmind-account).
+- For [direct MaxMind downloads](#download-directly-from-maxmind), restore your MaxMind paths and credentials.
+
+If your MaxMind database is newer than the feed and lacks notices, the first refresh reports an error. GeoMetrikks keeps the newer file. Retry after the feed catches up.
 
 After you change providers, [check your setup](#check-your-setup).
 
@@ -82,7 +98,7 @@ After startup, check that GeoMetrikks can read both databases.
 
 1. Open **Settings > About**.
 2. Under **GeoIP databases**, check the provider and source.
-   - For automatic downloads, look for **IP2Location · GitHub Releases** or **MaxMind · Direct download**.
+   - For automatic downloads, look for **IP2Location · GitHub Releases**, **MaxMind · GitHub Releases** or **MaxMind · Direct download**.
    - For files you manage, look for **Local files** after the provider name.
 3. Check that City and ASN each show a build date.
 4. In **Settings > Status**, check for GeoIP warnings.
@@ -97,21 +113,19 @@ If the request is missing, follow the [quickstart checks](./quickstart.mdx#check
 
 The head and each agent check both databases at startup and on their own schedules. `GEOIP_REFRESH_DAYS` sets the interval between checks and the age limit for automatic downloads at startup. The default is 7 days.
 
-### IP2Location updates
+### GitHub Releases updates
 
-At startup, GeoMetrikks checks the manifest if either database is missing, invalid or too old. It also checks the manifest if a notice is missing. Scheduled and manual refreshes always check the manifest.
+For either provider, GeoMetrikks checks the manifest at startup if either database is missing, invalid or too old. It also checks the manifest if a notice is missing. Scheduled and manual refreshes always check the manifest.
 
 If both databases and their notices are current, GeoMetrikks skips the downloads. A missing notice can trigger a download even when the database is current. GeoMetrikks can update one database and keep the previous version of the other. **Settings > Status** warns you when a database is more than 30 days old.
 
 ### MaxMind updates
 
+For GitHub downloads, see [GitHub Releases updates](#github-releases-updates).
+
 For direct downloads, GeoMetrikks tries once at startup to download each missing, unreadable or outdated database. Scheduled and manual refreshes download both databases.
 
 If the connection fails during a refresh, GeoMetrikks waits 30 seconds before the first retry. If that retry fails, it waits 2 minutes before the next one. If only the ASN download fails, the job reports a failure. GeoMetrikks still uses the new City database.
-
-If you omit the MaxMind credentials and `GEOIP_SOURCE`, GeoMetrikks keeps the local files. It logs a warning when a file is older than `GEOIP_REFRESH_DAYS`.
-
-The [GeoLite EULA](https://www.maxmind.com/en/geolite/eula) requires you to use new versions promptly. Within 30 days of a new release, stop using the old versions. Delete those copies within the same period.
 
 ### Refresh now
 
@@ -130,7 +144,7 @@ Put both databases in the same directory. Use the default filenames for your pro
 - For **IP2Location**, set `GEOIP_PROVIDER=ip2location` in `.env`. Use `IP2LOCATION-LITE-DB11.MMDB` and `IP2LOCATION-LITE-ASN.MMDB`.
 - For **MaxMind**, omit `GEOIP_PROVIDER` from `.env`. Use `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`. If you use `geoipupdate`, include `GeoLite2-ASN` in `EditionIDs`.
 
-For custom paths, set `GEOIP_DB_PATH` for City and `GEOIP_ASN_DB_PATH` for ASN. MaxMind direct downloads also accept custom paths. The paths must point to different files.
+For custom paths, set `GEOIP_DB_PATH` for City and `GEOIP_ASN_DB_PATH` for ASN. If you set either path and omit `GEOIP_SOURCE`, MaxMind uses local files unless you supply both credentials. MaxMind direct downloads also accept custom paths. The paths must point to different files.
 
 Each provider reserves its standard filenames. Before you upgrade, [check your custom paths](./upgrading.mdx#custom-geoip-paths).
 
@@ -182,7 +196,7 @@ Without a usable City database, GeoMetrikks waits to collect access logs. The we
 
 Check the source of your City database.
 
-- For IP2Location downloads, check access to the GeoIP feed and GitHub. If a release fails validation, use [local copies](#databases-you-download-yourself) of the last working databases. Keep them until a newer release passes validation.
+- For GitHub downloads, check access to the [GeoIP feed and GitHub](#github-releases). If a release fails validation, use [local copies](#databases-you-download-yourself) of the last working databases. For MaxMind, follow the [deadline for deleting old copies](#maxmind-geolite2).
 - For MaxMind direct downloads, check both credentials.
 - For local files, check the directory mount and file permissions.
 
@@ -224,7 +238,7 @@ To enable the **Satellite** switch for Esri World Imagery, add an Esri key. The 
 
 1. [Create a free ArcGIS Location Platform account](https://location.arcgis.com).
 2. Create an API key with basemap access.
-3. Enter the key in `.env`.
+3. In `.env`, uncomment `MAP_ESRI_API_KEY` and enter the key.
 
 ```bash
 MAP_ESRI_API_KEY=<your-key>

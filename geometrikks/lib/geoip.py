@@ -6,6 +6,7 @@ from typing import Literal
 
 from geoip2.database import Reader
 
+GEOIP_DOCS_URL = "https://geometrikks.dev/docs/get-started/geolite2/"
 ALLOWED_GEOIP_LOCALES = ["de", "en", "es", "fr", "ja", "pt-BR", "ru", "zh-CN"]
 GEOIP_LOCALES_DEFAULT = ["en"]
 CITY_DATABASE_TYPE = "City"
@@ -43,8 +44,6 @@ IP2LOCATION = ProviderSpec(
     Edition("asn", "IP2LOCATION-LITE-ASN.MMDB", "IP2LOCATION-LITE-ASN.MMDB.ZIP", ASN_DATABASE_TYPE),
 )
 PROVIDERS = {spec.provider: spec for spec in (MAXMIND, IP2LOCATION)}
-# Enable a feed only after verifying its first public release and notices.
-RELEASE_PROVIDERS = {IP2LOCATION.provider: IP2LOCATION}
 
 
 def same_target(first: Path, second: Path) -> bool:

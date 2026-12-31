@@ -13,7 +13,7 @@ GeoMetrikks cannot read Nginx Proxy Manager's per-host logs live. You can import
 
 ## Can I read logs from Loki instead of mounting files?
 
-Yes, if Loki stores the raw access log lines. Set `LOKI_URL` and `LOKI_QUERIES` in `.env`. Comment out the `LOGPARSER_LOG_PATHS` line. Otherwise GeoMetrikks also waits for the file. See [Grafana Loki](../sources/loki.mdx#loki-only-or-loki-and-files).
+Yes, if Loki stores the raw access log lines. Set `LOKI_URL` and `LOKI_QUERIES` in `.env`. The current template leaves `LOGPARSER_LOG_PATHS` commented out. If your `.env` sets it, comment it out so GeoMetrikks does not wait for the file. See [Grafana Loki](../sources/loki.mdx#loki-only-or-loki-and-files).
 
 ## Permission denied reading my log files?
 

@@ -6,7 +6,7 @@ const quickstart = (
 curl -LO https://raw.githubusercontent.com/GilbN/geometrikks/main/docker-compose.yml
 curl -Lo .env https://raw.githubusercontent.com/GilbN/geometrikks/main/.env.example
 $EDITOR .env      `}
-    <span className="c"># set APP_ADMIN_PASSWORD, DB_PASSWORD and your GeoIP settings</span>
+    <span className="c"># set APP_ADMIN_PASSWORD, DB_PASSWORD and LOGPARSER_SERVER_NAME</span>
     {`
                   `}
     <span className="c"># add ACCESS_LOG_DIR, the folder your proxy writes its logs to</span>
@@ -23,8 +23,10 @@ export function Install() {
       <div className="wrap">
         <h2 className="section-title">Run GeoMetrikks with Docker Compose.</h2>
         <p className="sub">
-          The Compose file starts GeoMetrikks and TimescaleDB on amd64 or arm64. Set the log path and your keys, then
-          open the app on port 8000.
+          The Compose file starts GeoMetrikks and TimescaleDB on amd64 or arm64. Check the{" "}
+          <a href="/docs/get-started/geolite2/">GeoIP settings for your version</a> before startup.
+          Downloading or using GeoLite2 means you accept the{" "}
+          <a href="https://www.maxmind.com/en/geolite/eula">MaxMind GeoLite EULA</a>.
         </p>
         <pre className="block">{quickstart}</pre>
         <div className={styles.cols}>
@@ -35,8 +37,8 @@ export function Install() {
                 <b>Docker.</b> The Compose file brings TimescaleDB along.
               </li>
               <li>
-                <b>A free MaxMind account.</b> GeoLite2 City and ASN download at startup under your key and refresh
-                weekly. You never touch .mmdb files.
+                <b>GeoIP databases.</b> For direct downloads from MaxMind, enter your account ID and license key.
+                If your version supports GitHub Releases, you need no account. You can also mount your own files.
               </li>
               <li>
                 <b>Browser access to map tiles.</b> Check the <a href="/docs/get-started/geolite2/">map settings</a> for your version.
@@ -66,8 +68,9 @@ export function Install() {
           </div>
         </div>
         <p className={styles.note}>
-          <b>No telemetry.</b> On its own the server contacts MaxMind for GeoLite2, a public-IP service for the map's
-          server location, GitHub for the update check and Spamhaus for the DROP lists. Each one can be turned off.{" "}
+          <b>No telemetry.</b> GeoIP lookups stay on your server. Database updates contact the GeoIP feed and GitHub
+          or MaxMind, depending on your version and settings. The server also checks GitHub for updates,
+          gets DROP lists from Spamhaus and uses a public IP service for its map location.{" "}
           <a className="more" href="/docs/#outbound-traffic">
             Outbound traffic
           </a> lists every request and its switch.
