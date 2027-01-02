@@ -102,6 +102,8 @@ test("the documentation link follows the current view and resets on navigation",
   await expect(page.getByRole("tooltip")).toHaveCount(0)
   await page.getByRole("tab", { name: "Live tail" }).click()
   await expect(docs).toHaveAttribute("href", /#live-tail$/)
+  // Radix ignores focus that follows a click. A key press marks keyboard use.
+  await page.keyboard.press("Shift")
   await docs.focus()
   await expect(page.getByRole("tooltip")).toHaveText("Live tail guide")
   await page.keyboard.press("Escape")

@@ -508,10 +508,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          # docker stop delivers SIGTERM to PID 1; the Granian direct-mode
-          # master must drain ingestion and stop the scheduler before
-          # exiting 0. This pins the Phase 6 shutdown fix: subprocess mode
-          # (no SIGTERM forwarding) would fail the exit-code check here.
+          # docker stop delivers SIGTERM to PID 1. The litestar-granian
+          # supervisor must forward it, so that Granian drains ingestion and
+          # stops the scheduler before exiting 0.
           docker stop --timeout 20 geometrikks-smoke
           exit_code="$(docker inspect --format '{{.State.ExitCode}}' geometrikks-smoke)"
           if [[ "${exit_code}" != "0" ]]; then
