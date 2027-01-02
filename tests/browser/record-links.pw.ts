@@ -225,6 +225,8 @@ test.describe("Access Logs, docked", () => {
     await sheet(page).getByRole("button", { name: "Dock the record beside the page" }).click()
     await expect(recordDock(page)).toHaveAccessibleName("Request #1")
     await expect(recordDock(page).getByRole("button", { name: "Undock the record" })).toBeFocused()
+    // The closing sheet still takes Escape until it unmounts.
+    await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(0)
     // Focus goes back to the row the record came from.
     await page.keyboard.press("Escape")
     await expect(recordDock(page)).toHaveCount(0)
