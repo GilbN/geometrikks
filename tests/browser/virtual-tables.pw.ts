@@ -780,6 +780,8 @@ for (const device of [
     test.use(device.use)
 
     test("the combined Request column keeps room for the path", async ({ page }) => {
+      // Rows from another year add the year to Time, which widens the table.
+      await page.clock.setFixedTime(new Date("2026-08-17T12:00:00Z"))
       await page.route(
         (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
         (route) =>

@@ -11,6 +11,8 @@ By default, each instance now downloads MaxMind GeoLite2 from the [GeoIP feed an
 
 If you manage GeoIP files yourself, [disable automatic downloads](#automatic-geoip-downloads) before you upgrade. If you set `GEOIP_DB_PATH` or `GEOIP_ASN_DB_PATH`, [check the paths](#custom-geoip-paths) before you upgrade.
 
+If you override the image's startup command, [check for removed options](#custom-startup-commands) before you upgrade.
+
 With the default `latest` tag, each pull can install a new release. To control when you upgrade, set the `image:` tag to a specific version such as `0.29.1`. Change the tag when you are ready to upgrade. The [Quickstart](./quickstart.mdx#docker-image-tags) lists the available tags.
 
 If you run [several instances](#several-instances), plan to upgrade them together. Check whether the release [rebuilds aggregates](#slow-first-start-after-some-upgrades). A rebuild can erase history older than the raw data retention period.
@@ -25,6 +27,24 @@ docker compose up -d
 The `pull` command downloads the images in the Compose file. The `up -d` command recreates containers that changed. By default, the full instance migrates the database on its first start.
 
 GeoMetrikks skips requests that your proxy logs while the app or an agent is offline. At startup, it reads each file from the end and each Loki source from the current time. To recover the missing requests, use [import-logs](../operate/cli/import-logs.mdx) for files or [import-loki](../operate/cli/import-loki.mdx) for Loki.
+
+## Custom startup commands
+
+The full instance and all agents use the same image. If you use the image's default command, you don't need to change anything.
+
+If you copied the 0.29.1 startup command into `command:` in your Compose file, remove `--no-subprocess`. If you leave it in, the container exits at startup with `No such option '--no-subprocess'`.
+
+The image updates litestar-granian from 0.17.1 to 0.19.1 and Granian from 2.8.9 to 3.0.0. If your custom `litestar run` command includes any of these options, the container cannot start.
+
+- `--in-subprocess`
+- `--no-subprocess`
+- `--use-litestar-logger`
+- `--no-litestar-logger`
+- `--task-impl`
+- `--blocking-threads`
+- `--blocking-threads-idle-timeout`
+
+Remove the options and any values they take. None has a replacement. `litestar run` ignores the corresponding environment variables, so they do not prevent startup.
 
 ## Map tiles
 

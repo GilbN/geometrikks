@@ -100,10 +100,9 @@ VOLUME ["/app/data/geoip"]
 
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
-# Granian registers handlers for both SIGTERM and SIGINT; with
-# --no-subprocess below the signal reaches the Granian master directly
-# through the tini -> entrypoint -> gosu exec chain, so SIGTERM produces a
-# graceful shutdown (ingestion drains, scheduler stops, workers exit).
+# SIGTERM reaches the litestar-granian supervisor through the tini ->
+# entrypoint -> gosu exec chain. The supervisor forwards it to Granian, which
+# shuts down gracefully (ingestion drains, scheduler stops, workers exit).
 STOPSIGNAL SIGTERM
 EXPOSE 8000
 
@@ -117,10 +116,6 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --start-interval=2s 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
 
 # Run with Granian via the Litestar CLI.
-# --no-subprocess: run the Granian master in this process instead of a
-#   child; the default subprocess mode has no SIGTERM forwarding, so
-#   `docker stop` would kill the CLI wrapper and take Granian down with the
-#   PID namespace, skipping lifespan teardown entirely.
 # --workers 1: explicit single worker. Sessions, WebSocket fan-out, the
 #   scheduler, ingestion, and startup migrations are all process-local;
 #   see https://geometrikks.dev/docs/operate/deployment/ before raising this.
@@ -129,4 +124,4 @@ ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
 #   (ingestion drain + scheduler + CrowdSec client) finish before the
 #   worker is force-killed. Pair with `docker stop -t 20` or a compose
 #   stop_grace_period of at least 20s.
-CMD ["litestar", "--app", "geometrikks.server.core:create_app", "run", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-subprocess", "--workers-kill-timeout", "15"]
+CMD ["litestar", "--app", "geometrikks.server.core:create_app", "run", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--workers-kill-timeout", "15"]

@@ -7,8 +7,8 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "litestar[standard,brotli,jwt,structlog,pydantic]>=2.24.0,<3",
     # Keep in step with litestar-vite-plugin in package.json.
-    "litestar-vite>=0.36.1",
-    "litestar-granian>=0.16.0",
+    "litestar-vite>=0.38.0",
+    "litestar-granian>=0.19.0",
     "advanced-alchemy[argon2,passlib,pwdlib,cli,uuid]>=1.12.0",
     "litestar-geoalchemy>=0.3.0",
     "geoip2>=5.3.0",
