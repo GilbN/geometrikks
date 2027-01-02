@@ -43,6 +43,11 @@ updates:
       # `bunx --package=vite-plus@<version> vp migrate --no-interactive`.
       - dependency-name: "vite"
       - dependency-name: "vite-plus"
+      # "typescript" is an alias of @typescript/typescript6, because openapi-ts,
+      # shared-libs-axios-free.test.ts, dist.check.ts and smoke-scope.test.cjs
+      # need the TypeScript 6 API. @typescript/native is the TypeScript 7 that
+      # runs as `tsc`. Dependabot skips npm: aliases, so bump it by hand.
+      - dependency-name: "typescript"
     target-branch: "develop"
 
   # GitHub Actions used by ci.yml and release.yml
