@@ -19,7 +19,7 @@ tini (PID 1)
 
 - `tini` passes signals to the server and reaps orphaned processes when they exit.
 - The entrypoint normally starts as root to set the user ID, group ID and file ownership. It then starts the app as the [container user](#container-user-and-hardening).
-- The `litestar` supervisor forwards `SIGTERM` and `SIGINT` to Granian's process group. This lets `docker stop` trigger the app's shutdown steps.
+- The `litestar` supervisor forwards `SIGTERM` and `SIGINT` only to Granian's main process. This lets `docker stop` trigger the app's shutdown steps.
 - `--workers-kill-timeout 15` gives the worker up to 15 seconds to shut down. The supervisor waits 5 more seconds before it kills Granian's process group.
 
 The image installs the app from a wheel in `/app/.venv`. It contains no source checkout. Migrations use `migrations/` and `alembic.ini` in the working directory, `/app`. Settings > Changelog displays the copy of `CHANGELOG.md` in that directory.

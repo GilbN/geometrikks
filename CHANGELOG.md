@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Note** · Maps now use [OpenFreeMap](https://geometrikks.dev/docs/get-started/upgrading/#map-tiles) without an API key, and `GET /api/v1/settings` no longer returns `map.cartoApiKey`.
 - **Warning** · GeoMetrikks cannot start if [custom GeoIP paths](https://geometrikks.dev/docs/get-started/upgrading/#custom-geoip-paths) point to one file or use another provider's filenames.
 - **Note** · `GEOIP_ASN_ENABLED=false` no longer disables [GeoLite2 ASN downloads and lookups](https://geometrikks.dev/docs/get-started/upgrading#if-you-disabled-asn-lookups), and `GET /api/v1/system/about` no longer returns `geoipAsnEnabled`.
+- **Warning** · The container cannot start if your [custom startup command](https://geometrikks.dev/docs/get-started/upgrading/#custom-startup-commands) includes `--no-subprocess` or another removed option.
 
 ### Fixed
 

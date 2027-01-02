@@ -131,10 +131,9 @@ def handle_domain_conflict(request: Request, exc: DomainConflictError) -> Respon
 def handle_not_found(request: Request, exc: NotFoundException) -> Response:
     """404: native JSON envelope for API paths, empty body elsewhere.
 
-    litestar-vite only registers its own NotFoundException handler when none
-    is present, so this one owns all 404 rendering. Non-API paths keep the
-    plugin's empty-body behavior for static-asset misses; API paths get the
-    same native envelope as every other error.
+    litestar-vite's static router answers 404 for missing /static/ files. This
+    handler answers the rest. API paths get the same native envelope as every
+    other error.
 
     The match is deliberately the whole /api/ namespace, not just /api/v1/:
     it mirrors the auth boundary (NON_API_PATTERN in server/auth.py), which
